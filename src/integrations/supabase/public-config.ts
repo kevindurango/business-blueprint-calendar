@@ -6,5 +6,5 @@
 // Environment variables (VITE_SUPABASE_URL / SUPABASE_URL and the matching *_PUBLISHABLE_KEY) still
 // win when they are set, so Lovable and local development keep working unchanged.
 
-export const SUPABASE_PUBLIC_URL = "";
-export const SUPABASE_PUBLIC_KEY = "";
+export const SUPABASE_PUBLIC_URL = "https://vtditipbpnbrjefnsour.supabase.co";
+export const SUPABASE_PUBLIC_KEY = "sb_publishable_Qc0BABY_89YhuyYnXYuyuw_CZDsCCk_";
