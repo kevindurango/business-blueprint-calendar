@@ -23,6 +23,7 @@ import {
 import { Card, Empty, Label, Pill, Section, StatusBar, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
+import { EventChanges } from "./EventChanges";
 
 const HEALTH_CLASS: Record<Health, string> = {
   on_track: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
@@ -304,6 +305,8 @@ function ProjectPage({ pr }: { pr: Project }) {
           </ul>
         </Card>
       </div>
+
+      <EventChanges projectId={pr.id} />
 
       <Section title="Needs attention">
         {attention.length ? (
