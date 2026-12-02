@@ -62,17 +62,11 @@ In Supabase → **Authentication**:
 
 1. Go to https://vercel.com/new and import `kevindurango/business-blueprint-calendar`.
 2. Leave the framework as **Other**; `vercel.json` already sets the install and build commands.
-3. Add these **Environment Variables** before the first deploy. Values come from Supabase →
-   **Project Settings → API Keys** and **Data API**:
-
-   | Name | Value |
-   |---|---|
-   | `VITE_SUPABASE_URL` | Project URL, e.g. `https://<project-ref>.supabase.co` |
-   | `VITE_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_...`) |
-   | `SUPABASE_URL` | Same Project URL |
-   | `SUPABASE_PUBLISHABLE_KEY` | Same publishable key |
-   | `SUPABASE_SERVICE_ROLE_KEY` | **Secret** key (`sb_secret_...`). Mark it sensitive; never share it. |
-   | `STARTINFINITY_API_TOKEN` | Optional. Only if you want new events pushed to Start Infinity. |
+3. **No environment variables are needed.** The Supabase project URL and publishable key live in
+   `src/integrations/supabase/public-config.ts` (both are public by design). Fill them in from Supabase →
+   **Project Settings → Data API** (Project URL) and **API Keys** (Publishable key) before deploying.
+   Never put the secret key (`sb_secret_...`) in the code. The app doesn't use it.
+   Optional: set `STARTINFINITY_API_TOKEN` in Vercel only if you want new events pushed to Start Infinity.
 
 4. Click **Deploy**. When it finishes, copy the address back into Supabase (step 3.3).
 
@@ -108,4 +102,6 @@ those, or they're copied without an owner.
 - `src/routes/auth.tsx`: "Continue with Google" uses Supabase's Google sign-in directly instead of
   Lovable's login service, so it works outside Lovable.
 - `public/bb-logo.png`: the logo is served by the app itself instead of Lovable's file storage.
+- `src/integrations/supabase/public-config.ts`: the Supabase URL and publishable key, so Vercel needs no
+  environment variables (variables still override it when set, e.g. on Lovable).
 - `vercel.json`, `scripts/setup-database.sh`, this guide, and a refreshed `package-lock.json`.
