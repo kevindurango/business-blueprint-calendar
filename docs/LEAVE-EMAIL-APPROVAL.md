@@ -23,8 +23,8 @@ The n8n workflow is `n8n-leave-approval.json` (stored in bb-hub under
 2. **n8n** keeps only new or re-dated **pending leave** and emails the reviewers from a Gmail account. The subject
    carries a reference, e.g. `[Leave custom-1234…]`.
 3. **n8n checks that Gmail inbox every minute** for replies that have the reference and come **from a reviewer's
-   address**. The quoted original email is removed, then Claude (`claude-opus-5-5`, low effort) classifies the reply
-   as approve, decline or unclear.
+   address**. The quoted original email is removed, then an n8n **AI Agent** (with the chat model you attach) classifies
+   the reply as approve, decline or unclear. A Structured Output Parser keeps its answer to exactly those three.
 4. **Approve:** n8n calls `approve_leave_by_email` in the database with n8n's secret key. The function checks again
    that the sender is a reviewer, approves only a request that is still pending, and notifies the requester. A second
    approval, or one for a request already decided in the app, changes nothing.
@@ -42,7 +42,8 @@ The n8n Code nodes have the same list (`APPROVERS`). Keep both in step.
      random string.
    - *Email the reviewers*, *Reviewer replied*, *Reply to the reviewer*: a **Gmail** credential for the mailbox that
      sends the emails and receives replies (e.g. an ops@ address).
-   - *Is it an approval? (Claude)*: an **Anthropic** credential (API key from the Claude Console).
+   - *Is it an approval? (AI Agent)*: attach a **Chat Model** node underneath it (click the + under "Chat Model"),
+     e.g. OpenRouter, OpenAI, Anthropic or Gemini, with its credential. A fast, low-cost model is enough.
    - *Approve in the calendar*: a **Header Auth** credential with name `apikey` and the Supabase **secret** key
      (`sb_secret_…`, Project Settings → API Keys). Keep it only in n8n.
 4. **Settings:** in the Code nodes *New leave to approve?* and *Read reviewer reply*, set `CALENDAR_URL` to the
@@ -58,4 +59,5 @@ The n8n Code nodes have the same list (`APPROVERS`). Keep both in step.
 
 - Approval by email only approves. Declining stays in the calendar (the email links to the request).
 - Replies must keep the `[Leave …]` reference in the subject and come from a reviewer's own address.
-- Each classified reply is one small Claude request (low effort).
+- Each classified reply is one small request to the chat model you attach. Anything the agent can't classify
+  clearly counts as "unclear", so nothing is approved by accident.
