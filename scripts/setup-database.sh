@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sets up a brand-new, empty Supabase database for the calendar.
-# Applies every migration in order: supabase/migrations first, then drizzle/migrations.
+# Applies every migration in order: supabase/migrations, then drizzle/migrations, then db/migrations.
 #
 # Usage:
 #   DATABASE_URL='postgresql://postgres.<ref>:<password>@<host>:5432/postgres' scripts/setup-database.sh
@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.."
 if [ "${1:-}" = "--print" ]; then
   for f in supabase/migrations/*.sql; do printf '\n-- %s\n' "$f"; cat "$f"; printf '\n'; done
   for f in drizzle/migrations/0*.sql; do printf '\n-- %s\n' "$f"; sed 's/--> statement-breakpoint//' "$f"; printf '\n'; done
+  for f in db/migrations/*.sql; do [ -e "$f" ] || continue; printf '\n-- %s\n' "$f"; cat "$f"; printf '\n'; done
   exit 0
 fi
 
@@ -37,6 +38,13 @@ for f in drizzle/migrations/0*.sql; do
   echo "Applying $f"
   # drizzle separates statements with this marker; psql doesn't need it.
   sed 's/--> statement-breakpoint//' "$f" | psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1
+done
+
+# Changes made after the move off Lovable (e.g. the Command Centre), in name order.
+for f in db/migrations/*.sql; do
+  [ -e "$f" ] || continue
+  echo "Applying $f"
+  psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$f"
 done
 
 echo "Done. Next: give your admins their role (see docs/DEPLOY-VERCEL.md, step 5)."
