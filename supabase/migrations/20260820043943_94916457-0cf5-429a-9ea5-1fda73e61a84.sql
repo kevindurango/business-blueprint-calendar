@@ -1,0 +1,1 @@
+ALTER TABLE public.event_categories ADD COLUMN IF NOT EXISTS category_group text NOT NULL DEFAULT 'live';

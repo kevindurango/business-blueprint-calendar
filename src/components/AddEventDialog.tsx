@@ -1,0 +1,588 @@
+import { useEffect, useMemo, useState } from "react";
+import { format, parseISO } from "date-fns";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { categoryForType, getEventTypes, type EventTypeValue } from "@/lib/custom-events";
+import { categoryById, groupOf, type CalendarEvent, type CategoryGroup } from "@/lib/events";
+import { AUDIENCES, audienceLabel, showInOf, type Audience } from "@/lib/calendar-views";
+
+const GROUPS: { id: CategoryGroup; label: string }[] = [
+  { id: "live", label: "BB Live Events" },
+  { id: "travel", label: "Travel and Availability" },
+  { id: "marketing", label: "Marketing & Launches" },
+  { id: "ops", label: "Internal Operations" },
+];
+
+const PLATFORMS = ["Facebook Ads", "Email", "YouTube", "Google Ads", "Organic Social"];
+
+const empty = {
+  group: "live" as CategoryGroup,
+  title: "",
+  type: "Deep Dive" as EventTypeValue,
+  speaker: "",
+  description: "",
+  url: "",
+  start: "09:00",
+  end: "10:00",
+  startDate: "",
+  endDate: "",
+  locationMode: "online" as "online" | "inperson",
+  address: "",
+  // travel
+  destination: "",
+  reason: "",
+  // marketing
+  platforms: [] as string[],
+  campaign: "",
+  // internal operations
+  what: "",
+  why: "",
+  who: "",
+  showIn: [...AUDIENCES] as Audience[],
+};
+
+const parseTimes = (time?: string) => {
+  const m = (time ?? "").match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/);
+  if (m) return { start: m[1].padStart(5, "0"), end: m[2].padStart(5, "0") };
+  const single = (time ?? "").match(/^(\d{1,2}:\d{2})$/);
+  return single ? { start: single[1].padStart(5, "0"), end: empty.end } : null;
+};
+
+const lineValue = (text: string, key: string) =>
+  text.split("\n").find((l) => l.toLowerCase().startsWith(`${key.toLowerCase()}:`))?.slice(key.length + 1).trim() ?? "";
+
+export function AddEventDialog({
+  date,
+  rangeEnd,
+  open,
+  onOpenChange,
+  onSave,
+  event,
+}: {
+  date: string | null;
+  /** Inclusive last day of an existing multi-day series, when editing. */
+  rangeEnd?: string | null;
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onSave: (event: CalendarEvent) => void | Promise<void>;
+  event?: CalendarEvent | null;
+}) {
+  const [form, setForm] = useState(empty);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setIsSubmitting(false);
+    const startDate = date ?? "";
+    const endDate = rangeEnd && rangeEnd > startDate ? rangeEnd : startDate;
+    if (event) {
+      const times = parseTimes(event.time);
+      const isOnline = /online/i.test(event.location ?? "");
+      const category = categoryById[event.category];
+      const group = category ? groupOf(category) : "live";
+      const desc = event.description ?? "";
+      setForm({
+        ...empty,
+        showIn: showInOf(event),
+        group,
+        title: event.title ?? "",
+        type: category?.label ?? empty.type,
+        speaker: event.speaker ?? "",
+        description: desc,
+        url: event.url ?? "",
+        start: times?.start ?? empty.start,
+        end: times?.end ?? empty.end,
+        startDate,
+        endDate,
+        locationMode: isOnline ? "online" : "inperson",
+        address: isOnline ? "" : (event.location ?? ""),
+        destination: group === "travel" && !isOnline ? (event.location ?? "") : "",
+        reason: group === "travel" ? (lineValue(desc, "Why") || desc) : "",
+        campaign: group === "marketing" ? desc.split("\n").filter((l) => !/^platforms:/i.test(l)).join("\n").trim() : "",
+        platforms:
+          group === "marketing"
+            ? lineValue(desc, "Platforms").split(",").map((p) => p.trim()).filter(Boolean)
+            : [],
+        what: group === "ops" ? (event.title ?? "") : "",
+        why: group === "ops" ? lineValue(desc, "Why") || desc : "",
+        who:
+          group === "ops"
+            ? lineValue(desc, "Who")
+            : group === "travel"
+              ? lineValue(desc, "Who") || (event.title ?? "")
+              : "",
+      });
+    } else {
+      setForm({ ...empty, startDate, endDate });
+    }
+  }, [open, event, date, rangeEnd]);
+
+  const typeOptions = useMemo(() => getEventTypes(form.group), [form.group]);
+  const needsSpeaker =
+    form.group === "live" && /deep dive|workshop|masterclass|dale direct/i.test(form.type);
+  
+
+  const setGroup = (group: CategoryGroup) => {
+    const first = getEventTypes(group)[0]?.value ?? "";
+    setForm((f) => ({ ...f, group, type: first }));
+  };
+
+  const togglePlatform = (p: string) =>
+    setForm((f) => ({
+      ...f,
+      platforms: f.platforms.includes(p)
+        ? f.platforms.filter((x) => x !== p)
+        : [...f.platforms, p],
+    }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    setError(null);
+    const startDate = form.startDate || date;
+    if (!startDate) return;
+    const isMarketing = form.group === "marketing";
+    const endDate = !isMarketing && form.endDate && form.endDate > startDate ? form.endDate : undefined;
+    if (!isMarketing && form.endDate && form.endDate < startDate)
+      return setError("End date must be on or after the start date.");
+    if (isMarketing && !form.start) return setError("Please enter a release time.");
+    if (!form.type) return setError("Please choose an event type.");
+
+    if (form.group === "travel" && !form.who.trim())
+      return setError("Please enter who this applies to.");
+
+    const rawTitle = (
+      form.group === "ops" ? form.what : form.group === "travel" ? form.who : form.title
+    ).trim();
+    const title = rawTitle || form.type;
+    if (rawTitle.length > 120) return setError("Title must be under 120 characters.");
+    const url = form.url.trim();
+    if (url && !/^https?:\/\//i.test(url)) return setError("Link must start with http:// or https://");
+
+    let location = "Online";
+    let description = form.description.trim();
+
+    if (form.group === "live") {
+      location = form.locationMode === "online" ? "Online" : form.address.trim() || "In-person";
+    } else if (form.group === "travel") {
+      location = form.destination.trim() || form.type;
+      description = [
+        form.who.trim() ? `Who: ${form.who.trim()}` : "",
+        form.reason.trim() ? `Why: ${form.reason.trim()}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    } else if (form.group === "marketing") {
+      description = [
+        form.campaign.trim(),
+        form.platforms.length ? `Platforms: ${form.platforms.join(", ")}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      location = form.platforms[0] ?? "Online";
+    } else {
+      description = [
+        form.why.trim() ? `Why: ${form.why.trim()}` : "",
+        form.who.trim() ? `Who: ${form.who.trim()}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      location = "Internal";
+    }
+
+    setIsSubmitting(true);
+    try {
+      await onSave({
+        ...(event ?? {}),
+        id: event ? event.id : `custom-${crypto.randomUUID()}`,
+        seriesId: event?.seriesId ?? `series-${crypto.randomUUID()}`,
+        title,
+        showIn: form.showIn,
+        date: startDate,
+        endDate,
+        time: form.group === "travel" ? "All day" : isMarketing ? form.start : `${form.start} – ${form.end}`,
+        location,
+        category: categoryForType(form.type),
+        description: description.slice(0, 1000),
+        speaker: needsSpeaker ? form.speaker.trim() || undefined : undefined,
+        url: url || undefined,
+        actionLabel: "Open destination",
+        short: title.toUpperCase(),
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Saving failed. Please try again.");
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="font-display">{event ? "Edit event" : "Add event"}</DialogTitle>
+          <DialogDescription>
+            {date ? format(parseISO(date), "EEEE, d MMMM yyyy") : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <fieldset disabled={isSubmitting} className="contents">
+            <div className="grid gap-2"><Label>Show in</Label><div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+              {AUDIENCES.map((id) => <label key={id} className="flex items-center gap-2 text-sm"><Checkbox checked={form.showIn.includes(id)} onCheckedChange={(checked) => setForm((f) => ({ ...f, showIn: checked ? [...f.showIn, id] : f.showIn.filter((v) => v !== id) }))} />{audienceLabel(id)}</label>)}
+            </div></div>
+            <div className="grid gap-2">
+              <Label>Event category</Label>
+              <Select value={form.group} onValueChange={(v) => setGroup(v as CategoryGroup)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {GROUPS.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>
+                      {g.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-2">
+              <Label>Event type</Label>
+              <Select
+                key={form.group}
+                value={form.type}
+                onValueChange={(v) => {
+                  if (!v) return;
+                  const emailType = /weekly newsletter|monthly members update/i.test(v);
+                  setForm((f) => ({
+                    ...f,
+                    type: v as EventTypeValue,
+                    platforms:
+                      emailType && !f.platforms.includes("Email")
+                        ? [...f.platforms, "Email"]
+                        : f.platforms,
+                  }));
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select event type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {typeOptions.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {form.group === "marketing" ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="releaseDate">Release Date</Label>
+                  <Input id="releaseDate" type="date" required value={form.startDate}
+                    onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="releaseTime">Release Time</Label>
+                  <Input id="releaseTime" type="time" required value={form.start}
+                    onChange={(e) => setForm({ ...form, start: e.target.value })} />
+                </div>
+              </div>
+            ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="startDate">Start date</Label>
+                <Input
+                  id="startDate"
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => {
+                    const startDate = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      startDate,
+                      endDate: !f.endDate || f.endDate < startDate ? startDate : f.endDate,
+                    }));
+                  }}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="endDate">End date</Label>
+                <Input
+                  id="endDate"
+                  type="date"
+                  min={form.startDate}
+                  value={form.endDate}
+                  onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                />
+              </div>
+            </div>
+
+            )}
+
+            {form.group !== "ops" && form.group !== "travel" && (
+              <div className="grid gap-2">
+                <Label htmlFor="title">Event title / topic (optional)</Label>
+                <Input
+                  id="title"
+                  maxLength={120}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Q3 pipeline deep dive"
+                />
+              </div>
+            )}
+
+            {form.group === "live" && (
+              <>
+                <div className="grid gap-2">
+                  <Label>Location</Label>
+                  <Select
+                    value={form.locationMode}
+                    onValueChange={(v) =>
+                      setForm({ ...form, locationMode: v as "online" | "inperson" })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="online">Online</SelectItem>
+                      <SelectItem value="inperson">In-person</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {form.locationMode === "inperson" && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="address">Address / venue</Label>
+                    <Textarea
+                      id="address"
+                      rows={2}
+                      maxLength={250}
+                      value={form.address}
+                      onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      placeholder="Level 5, 123 Collins St, Melbourne VIC 3000"
+                    />
+                  </div>
+                )}
+
+                {needsSpeaker && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="speaker">Speaker / presenter</Label>
+                    <Input
+                      id="speaker"
+                      maxLength={100}
+                      value={form.speaker}
+                      onChange={(e) => setForm({ ...form, speaker: e.target.value })}
+                      placeholder="Dale Beaumont"
+                    />
+                  </div>
+                )}
+
+                <div className="grid gap-2">
+                  <Label htmlFor="description">Short description</Label>
+                  <Textarea
+                    id="description"
+                    rows={3}
+                    maxLength={1000}
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    placeholder="What the session covers…"
+                  />
+                </div>
+              </>
+            )}
+
+            {form.group === "travel" && (
+              <>
+                <div className="grid gap-2">
+                  <Label htmlFor="travelWho">Who</Label>
+                  <Input
+                    id="travelWho"
+                    maxLength={150}
+                    required
+                    value={form.who}
+                    onChange={(e) => setForm({ ...form, who: e.target.value })}
+                    placeholder="Dale Beaumont"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="destination">Where (optional)</Label>
+                  <Input
+                    id="destination"
+                    maxLength={150}
+                    value={form.destination}
+                    onChange={(e) => setForm({ ...form, destination: e.target.value })}
+                    placeholder="Singapore"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="reason">Why (optional)</Label>
+                  <Textarea
+                    id="reason"
+                    rows={3}
+                    maxLength={1000}
+                    value={form.reason}
+                    onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                    placeholder="Annual leave — back on Monday"
+                  />
+                </div>
+              </>
+            )}
+
+            {form.group === "marketing" && (
+              <>
+                <div className="grid gap-2">
+                  <Label>Platform / channels</Label>
+                  <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+                    {PLATFORMS.map((p) => (
+                      <label key={p} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={form.platforms.includes(p)}
+                          onCheckedChange={() => togglePlatform(p)}
+                        />
+                        {p}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="campaign">Campaign description / objectives</Label>
+                  <Textarea
+                    id="campaign"
+                    rows={3}
+                    maxLength={1000}
+                    value={form.campaign}
+                    onChange={(e) => setForm({ ...form, campaign: e.target.value })}
+                    placeholder="Drive registrations for the March intake…"
+                  />
+                </div>
+              </>
+            )}
+
+            {form.group === "ops" && (
+              <>
+                <div className="grid gap-2">
+                  <Label htmlFor="what">What (meeting title / topic)</Label>
+                  <Input
+                    id="what"
+                    maxLength={120}
+                    value={form.what}
+                    onChange={(e) => setForm({ ...form, what: e.target.value })}
+                    placeholder="Quarterly planning session"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="why">Why (objective / purpose)</Label>
+                  <Textarea
+                    id="why"
+                    rows={2}
+                    maxLength={500}
+                    value={form.why}
+                    onChange={(e) => setForm({ ...form, why: e.target.value })}
+                    placeholder="Lock in Q3 priorities"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="who">Who (key attendees / departments)</Label>
+                  <Textarea
+                    id="who"
+                    rows={2}
+                    maxLength={500}
+                    value={form.who}
+                    onChange={(e) => setForm({ ...form, who: e.target.value })}
+                    placeholder="Leadership team, Marketing"
+                  />
+                </div>
+              </>
+            )}
+
+            {form.group !== "ops" && form.group !== "travel" && (
+              <div className="grid gap-2">
+                <Label htmlFor="url">
+                  {form.group === "marketing"
+                    ? "👉 Google Drive Link / Copy Document"
+                    : "App / destination link"}
+                </Label>
+                <Input
+                  id="url"
+                  type="url"
+                  value={form.url}
+                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                  placeholder={
+                    form.group === "marketing"
+                      ? "👉 https://drive.google.com/… (e.g. Email copies, ad assets, graphics)"
+                      : "https://zoom.us/j/…"
+                  }
+                />
+              </div>
+            )}
+
+            {form.group !== "travel" && form.group !== "marketing" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="start">Start time</Label>
+                <Input
+                  id="start"
+                  type="time"
+                  value={form.start}
+                  onChange={(e) => setForm({ ...form, start: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="end">End time</Label>
+                <Input
+                  id="end"
+                  type="time"
+                  value={form.end}
+                  onChange={(e) => setForm({ ...form, end: e.target.value })}
+                />
+              </div>
+            </div>
+            )}
+
+            {error && <p className="text-sm text-destructive">{error}</p>}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Saving…" : event ? "Save changes" : "Save event"}
+              </Button>
+            </DialogFooter>
+          </fieldset>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

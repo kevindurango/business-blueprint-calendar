@@ -1,0 +1,1 @@
+UPDATE public.custom_events SET short = upper(title) WHERE short IS NOT NULL AND short <> upper(title);

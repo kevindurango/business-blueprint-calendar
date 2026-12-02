@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796084529258,
+      "tag": "0000_removed_event_keys_function",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796092152843,
+      "tag": "0001_shared_calendar_team_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796092394400,
+      "tag": "0002_validate_team_rpc_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796092716515,
+      "tag": "0003_protect_team_entry_approval_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796093089129,
+      "tag": "0004_verified_company_team_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796093146354,
+      "tag": "0005_testable_verified_team_email_rule",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Shared calendars and team leave
+- [x] Rearrange calendar controls and add ranked view/year-specific chips with searchable upward Colors list; desktop/mobile, search, filters, view/year switching and PDF/Word downloads verified; 21 tests pass.
+- [x] Team first-name bars, week continuation, full hover/click details and complete color legend; saved entries verified on desktop/mobile, 18 tests pass, temporary entries removed.
+- [x] Enforce verified exact company-domain membership without automatic administrator grants; confirmation required, Google enabled, seven live authenticated rule cases passed.
+- [x] Remove grid audience markers, retain hover/detail audience information and equal stripes; year/month/mobile checked, Show in checkboxes and filters retained.
+- [x] Shared Master, Operations, Members, Aus and NZ views with Show in controls; creation/editing verified across views.
+- [x] Team Calendar, names, pending/approved/declined leave and Master absence circles; pending/travel saves and declined privacy verified.
+- [x] Enforce administrator, team-owner and Monica/Joshua approval permissions through caller-checked functions.
+- [x] Persistent in-app outcome notifications and secure approval links; notification persistence/dismissal verified.
+- [ ] Approval emails (blocked until a sender domain is configured).
+- [x] Verify shared edits, declined-owner privacy, visitor restrictions, mobile layout, and unchanged PDF/Word downloads; 13 tests pass and test entries removed.
+- [ ] End-to-end reviewer approve/decline check (blocked because Monica sign-in permission was declined; not retried).

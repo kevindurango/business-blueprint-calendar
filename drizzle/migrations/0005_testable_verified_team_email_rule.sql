@@ -1,0 +1,4 @@
+CREATE OR REPLACE FUNCTION public.is_verified_team_email(p_email text,p_confirmed boolean) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path=public AS $$ SELECT COALESCE(p_confirmed AND lower(split_part(p_email,'@',2))='businessblueprint.com' AND array_length(string_to_array(p_email,'@'),1)=2,false); $$;
+REVOKE ALL ON FUNCTION public.is_verified_team_email(text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_verified_team_email(text,boolean) TO authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.is_team_member() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=public AS $$ SELECT EXISTS(SELECT 1 FROM auth.users WHERE id=auth.uid() AND public.is_verified_team_email(email,email_confirmed_at IS NOT NULL)); $$;
