@@ -52,7 +52,6 @@ import {
   seriesIdOf,
   type CalendarEvent,
 } from "@/lib/events";
-import bbLogo from "@/assets/bb-logo.png.asset.json";
 import {
   DENIED_MESSAGE,
   isCustomEvent,
@@ -99,6 +98,9 @@ import { LeaveNotifications } from "@/components/LeaveNotifications";
 import { TeamFirstName, TeamMonthGrid } from "@/components/TeamMonthGrid";
 import { teamAppearance, teamDetailsHint } from "@/lib/team-presentation";
 import { deleteTeamEntryFn, reviewTeamLeaveFn } from "@/lib/team-calendar.functions";
+
+// Served from public/ so the logo works on any host, not only Lovable.
+const bbLogo = { url: "/bb-logo.png" };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const key = (d: Date) => format(d, "yyyy-MM-dd");

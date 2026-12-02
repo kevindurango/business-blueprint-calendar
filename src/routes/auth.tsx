@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -68,13 +67,15 @@ function AuthPage() {
     }
   };
 
+  // Google sign-in goes straight through Supabase so it works on any host (Vercel included),
+  // not only behind Lovable's login service. Google sends the person back to this page,
+  // where the session check above finishes the sign-in.
   const google = async () => {
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/auth` },
     });
-    if (result.error) return toast.error("Google sign-in failed. Please try again.");
-    if (result.redirected) return;
-    finishSignIn();
+    if (error) toast.error("Google sign-in failed. Please try again.");
   };
 
   return (

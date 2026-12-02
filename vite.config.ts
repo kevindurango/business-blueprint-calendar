@@ -12,4 +12,7 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  // On Vercel (which sets VERCEL=1 during builds) build for Vercel instead of the Cloudflare
+  // default. Lovable's own builds ignore this and keep their Cloudflare target.
+  ...(process.env.VERCEL ? { nitro: { preset: "vercel" } } : {}),
 });
