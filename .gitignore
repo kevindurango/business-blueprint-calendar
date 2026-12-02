@@ -38,3 +38,6 @@ dist-ssr
 # Supabase CLI local state
 supabase/.branches
 supabase/.temp
+
+# Stray screenshots from local testing
+/*.png
