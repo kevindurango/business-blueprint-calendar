@@ -47,4 +47,22 @@ This is enforced by the database (row-level security and checked `cc_*` function
   and scheduled tasks; team members' notes and added tasks are recorded in the history.
 - **Project Hub milestone starts** are kept as "planned start" and shown on the milestone, but don't schedule work,
   exactly as before. Copy one into **Work starts** to schedule that milestone's tasks.
-- **Not yet rebuilt:** Events & workflows (stage 2, linking projects to calendar events) and the meeting inbox.
+- **Not rebuilt:** the meeting inbox (never shown in the original) and the "Shared components" reference tab.
+
+## Events & workflows (stage 2)
+
+- **Events come straight from the calendar:** built-in events plus those added in the app, without removed events,
+  leave, travel, birthdays or public holidays. Each is matched to a Command Centre event type from its calendar
+  category; multi-day events made of Masterclass / Business Blueprint days are in-person Conferences. Admins can
+  override the type per event (stored in `cc_settings.eventtypes`).
+- **Preview → draft → approve** works as before (drafts in `cc_event_drafts`). Approving creates `wf-<key>` project,
+  `wf-<key>-m<n>` stage milestones and `wf-<key>-<step>` tasks, so a retried approval never duplicates anything. Each
+  task keeps its date rule (`cc_tasks.due_rule`).
+- **When a linked event moves** in the calendar, Team overview and the project show "Event changes to review".
+  **Apply the new dates** recalculates open tasks from their rule; done tasks and tasks with an agreed revised target
+  are left alone. **Keep the current dates** just records the new event details. A removed event offers
+  **Put the project on hold** or **Keep it active**; nothing is deleted. Workshop Wednesday month projects cover
+  several sessions, so only their removal is reported.
+- **2027 events typed into the original Command Centre** that aren't in the calendar yet are listed with
+  **Add to calendar**, which adds them as calendar events visible in every view.
+- No weekend or holiday adjustment yet: weekend dates are flagged in the preview, as in the original.

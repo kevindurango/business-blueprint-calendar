@@ -1,0 +1,461 @@
+// Events & workflows: calendar events, event types, and turning an event into a project
+// (Command Centre rebuild spec, section 6).
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { categoryById, events as builtInEvents, groupOf } from "@/lib/events";
+import { addDays, fmtDate, today } from "./dates";
+import type { Project, Task } from "./types";
+
+const db = supabase as unknown as SupabaseClient;
+
+// ----- Event reference (imported from the Command Centre: mgmt/eventref) -----
+
+export interface WhenRule {
+  k: "before" | "day" | "after" | "first" | "month1" | "prev26" | "q4prev";
+  d?: number;
+}
+export interface WfStep {
+  id: string;
+  t: string;
+  txt: string;
+  c?: string;
+  src?: string;
+  owner?: string;
+  desc?: string;
+  flag?: string;
+  gate?: string;
+  when: WhenRule;
+}
+export interface WfStage {
+  name: string;
+  scope?: "month" | "session";
+  steps: WfStep[];
+}
+export interface Workflow {
+  label: string;
+  type: string;
+  monthly?: boolean;
+  notes?: string[];
+  stages: WfStage[];
+  yearly?: { t: string; when: string; src: string }[];
+  sheetOnly?: { t: string; when: string; src: string }[];
+}
+export interface EType {
+  id: string;
+  label: string;
+  tier: string | null;
+  wf: string | null;
+  info?: string;
+}
+export interface Tier {
+  label: string;
+  leadDays: number | null;
+  leadText: string;
+  rule?: string;
+  src?: string;
+}
+export interface RefEvent {
+  key: string;
+  title: string;
+  type: string;
+  start: string;
+  end?: string;
+  src: string;
+}
+export interface EventRef {
+  SRC: Record<string, string>;
+  TIERS: Record<string, Tier>;
+  ETYPES: EType[];
+  COMPS: Record<string, string>;
+  WF: Record<string, Workflow>;
+  CAL_EVENTS: RefEvent[];
+}
+export interface EventSettings {
+  /** Admin overrides: tier per event type, and event type per calendar event. */
+  tiers: Record<string, string>;
+  eventTypes: Record<string, string>;
+}
+export interface Draft {
+  key: string;
+  status: "draft" | "approved";
+  event_key: string;
+  workflow: string;
+  owners: Record<string, string>;
+  excluded: Record<string, boolean>;
+  lead_days: number;
+  project_id: string | null;
+  created_at: string;
+  created_by: string;
+  approved_at: string | null;
+}
+
+/** Replace source codes ("SHEET R26") with readable names ("Sheet1 R26"). */
+export function srcLabel(ref: EventRef, s: string | undefined) {
+  if (!s) return "";
+  return s
+    .replace(/\b(SHEET|TEST|LEAD|FLOW|WWF|CAL|LOV)\b/g, (code) => {
+      const full = ref.SRC[code];
+      if (!full) return code;
+      const parts = full.split(" · ");
+      return parts[parts.length - 1];
+    })
+    .replace("BB Events Management Sheet", "Events sheet");
+}
+
+// ----- Calendar events -----
+
+export interface CalEvent {
+  key: string;
+  title: string;
+  start: string;
+  end: string | null;
+  category: string;
+  dayCategories: string[] | null;
+  source: "Calendar";
+}
+
+/** Calendar category → event type in the Command Centre's reference. */
+const CATEGORY_TYPE: Record<string, string> = {
+  deepdive: "dd",
+  workshop: "ww",
+  dale: "dale",
+  ai: "aim",
+  fasttrack: "ft",
+  nzfasttrack: "ft",
+  ateam: "ateam",
+  conference: "intl",
+  igrow: "igrow",
+  tour: "tour",
+  masters: "masters",
+  wealth: "wbs",
+  roundtable: "rtd",
+  onlineroundtable: "ortd",
+  masterclass: "masterclass",
+  blueprint: "masterclass",
+  workweek: "workweek",
+  charity: "bike",
+  adventureclub: "adventure",
+  mastersbalesin: "balesin",
+  nzevents: "nzaus",
+  ausevents: "nzaus",
+  onebrain: "launch",
+};
+
+/** The event type for a calendar event: an admin override, else matched from its category.
+ *  In-person conferences are multi-day events made of Masterclass / Business Blueprint / Round Table days. */
+export function typeOfEvent(ev: CalEvent, settings: EventSettings): string | null {
+  if (settings.eventTypes[ev.key]) return settings.eventTypes[ev.key];
+  const days = ev.dayCategories ?? [];
+  if (
+    ev.end &&
+    ev.end !== ev.start &&
+    (days.includes("masterclass") ||
+      days.includes("blueprint") ||
+      ev.category === "masterclass" ||
+      ev.category === "blueprint")
+  )
+    return "conf";
+  return CATEGORY_TYPE[ev.category] ?? null;
+}
+
+interface CustomRow {
+  id: string;
+  title: string;
+  date: string;
+  end_date: string | null;
+  category: string;
+  day_categories: string[] | null;
+  team_kind: string | null;
+}
+
+/** Live programme events from the calendar (built-in and added in the app), without removed events,
+ *  leave, travel, birthdays or public holidays. */
+async function loadCalendarEvents(): Promise<CalEvent[]> {
+  const [custom, removed] = await Promise.all([
+    db
+      .from("custom_events")
+      .select("id,title,date,end_date,category,day_categories,team_kind")
+      .is("team_kind", null),
+    db.rpc("get_removed_event_keys"),
+  ]);
+  if (custom.error) throw new Error(custom.error.message);
+  const gone = new Set<string>((removed.data as string[] | null) ?? []);
+  const isWork = (category: string) => {
+    const c = categoryById[category];
+    return !c || groupOf(c) !== "travel";
+  };
+  const fromCode: CalEvent[] = builtInEvents
+    .filter((e) => !gone.has(e.id) && !e.teamKind && isWork(e.category))
+    .map((e) => ({
+      key: e.id,
+      title: e.title,
+      start: e.date,
+      end: e.endDate ?? null,
+      category: e.category,
+      dayCategories: e.dayCategories ?? null,
+      source: "Calendar",
+    }));
+  const fromDb: CalEvent[] = ((custom.data ?? []) as CustomRow[])
+    .filter((r) => !gone.has(r.id) && isWork(r.category))
+    .map((r) => ({
+      key: r.id,
+      title: r.title,
+      start: r.date,
+      end: r.end_date,
+      category: r.category,
+      dayCategories: r.day_categories,
+      source: "Calendar",
+    }));
+  return [...fromCode, ...fromDb].sort(
+    (a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title),
+  );
+}
+
+async function loadEventData() {
+  const [calendar, ref, types, drafts] = await Promise.all([
+    loadCalendarEvents(),
+    db.from("cc_settings").select("value").eq("key", "eventref").maybeSingle(),
+    db.from("cc_settings").select("value").eq("key", "eventtypes").maybeSingle(),
+    db.from("cc_event_drafts").select("*"),
+  ]);
+  if (ref.error) throw new Error(ref.error.message);
+  const t = (types.data?.value ?? {}) as Partial<EventSettings>;
+  return {
+    calendar,
+    ref: (ref.data?.value as EventRef | undefined) ?? null,
+    settings: { tiers: t.tiers ?? {}, eventTypes: t.eventTypes ?? {} } as EventSettings,
+    drafts: (drafts.data ?? []) as Draft[],
+  };
+}
+
+export const EVENTS_QUERY_KEY = ["command-centre-events"] as const;
+
+export function useEventData(enabled: boolean) {
+  return useQuery({
+    queryKey: EVENTS_QUERY_KEY,
+    queryFn: loadEventData,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export type EventData = Awaited<ReturnType<typeof loadEventData>>;
+
+// ----- Proposals: an event + its workflow → stages and dated tasks -----
+
+export interface ProposedTask {
+  key: string;
+  stepId: string;
+  title: string;
+  comp: string;
+  rule: string;
+  due: string | null;
+  when: WhenRule;
+  session: string | null;
+  ownerRole: string;
+  desc: string;
+  src: string;
+  flag: string;
+  gate: string;
+  past: boolean;
+  weekend: boolean;
+}
+export interface ProposedStage {
+  name: string;
+  scope?: string;
+  index: number;
+  tasks: ProposedTask[];
+  workStart: string | null;
+  due: string | null;
+}
+export interface Proposal {
+  key: string;
+  name: string;
+  event: CalEvent;
+  sessions: CalEvent[];
+  wfId: string;
+  wf: Workflow;
+  stages: ProposedStage[];
+  tier: Tier | null;
+  prepStart: string | null;
+  earliest: string | null;
+  leadConflict: boolean;
+}
+
+const isWeekend = (d: string) => {
+  const day = new Date(d + "T00:00:00Z").getUTCDay();
+  return day === 0 || day === 6;
+};
+
+/** A step's due date for a session (or the first session for once-off stages). */
+export function dueFor(
+  when: WhenRule,
+  session: { start: string; end: string | null },
+  first: string,
+): string | null {
+  const monthStart = first.slice(0, 8) + "01";
+  switch (when.k) {
+    case "before":
+      return addDays(session.start, -(when.d ?? 0));
+    case "day":
+      return session.start;
+    case "after":
+      return addDays(session.end || session.start, when.d ?? 0);
+    case "first":
+      return addDays(first, -(when.d ?? 0));
+    case "month1":
+      return monthStart;
+    case "prev26": {
+      const [y, m] = monthStart.split("-").map(Number);
+      const prev = new Date(Date.UTC(y, m - 2, 26));
+      return prev.toISOString().slice(0, 10);
+    }
+    default:
+      return null; // q4prev and anything else: date to confirm
+  }
+}
+
+export const tierOf = (ref: EventRef, settings: EventSettings, typeId: string) => {
+  if (settings.tiers[typeId] !== undefined) return settings.tiers[typeId] || null;
+  return ref.ETYPES.find((e) => e.id === typeId)?.tier ?? null;
+};
+
+const monthName = (ym: string) =>
+  new Date(ym + "-01T00:00:00Z").toLocaleDateString("en-AU", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+export function proposal(
+  ref: EventRef,
+  settings: EventSettings,
+  calendar: CalEvent[],
+  ev: CalEvent,
+): Proposal | null {
+  const typeId = typeOfEvent(ev, settings);
+  const etype = ref.ETYPES.find((e) => e.id === typeId);
+  const wfId = etype?.wf;
+  const wf = wfId ? ref.WF[wfId] : undefined;
+  if (!wf || !wfId || !typeId) return null;
+  const now = today();
+  let sessions = [ev];
+  let key = ev.key;
+  let name = `${ev.title} · ${fmtDate(ev.start)}${ev.end && ev.end !== ev.start ? ` – ${fmtDate(ev.end)}` : ""} ${ev.start.slice(0, 4)}`;
+  if (wf.monthly) {
+    const ym = ev.start.slice(0, 7);
+    sessions = calendar
+      .filter((e) => typeOfEvent(e, settings) === typeId && e.start.slice(0, 7) === ym)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    if (!sessions.length) sessions = [ev];
+    key = `ww-month-${ym}`;
+    name = `${wf.label.replace(/ \(monthly\)$/, "")} · ${monthName(ym)}`;
+  }
+  const first = sessions[0].start;
+  const stages: ProposedStage[] = wf.stages.map((stage, index) => {
+    const targets = stage.scope === "session" ? sessions : [sessions[0]];
+    const tasks: ProposedTask[] = [];
+    for (const s of targets) {
+      for (const step of stage.steps) {
+        const due = dueFor(step.when, s, first);
+        tasks.push({
+          key: step.id + (stage.scope === "session" ? `-${s.start}` : ""),
+          stepId: step.id,
+          title:
+            step.t +
+            (stage.scope === "session" && sessions.length > 1 ? ` · ${fmtDate(s.start)}` : ""),
+          comp: step.c ?? "",
+          rule: step.txt,
+          due,
+          when: step.when,
+          session: stage.scope === "session" ? s.start : null,
+          ownerRole: step.owner ?? "",
+          desc: step.desc ?? "",
+          src: step.src ?? "",
+          flag: step.flag ?? "",
+          gate: step.gate ?? "",
+          past: !!due && due < now,
+          weekend: !!due && isWeekend(due),
+        });
+      }
+    }
+    const dated = tasks
+      .map((t) => t.due)
+      .filter((d): d is string => !!d)
+      .sort();
+    return {
+      name: stage.name,
+      scope: stage.scope,
+      index,
+      tasks,
+      workStart: dated[0] ?? null,
+      due: dated[dated.length - 1] ?? null,
+    };
+  });
+  const tierId = tierOf(ref, settings, wf.type);
+  const tier = tierId ? (ref.TIERS[tierId] ?? null) : null;
+  const prepStart = tier?.leadDays ? addDays(first, -tier.leadDays) : null;
+  const earliest =
+    stages
+      .map((s) => s.workStart)
+      .filter((d): d is string => !!d)
+      .sort()[0] ?? null;
+  return {
+    key,
+    name,
+    event: ev,
+    sessions,
+    wfId,
+    wf,
+    stages,
+    tier,
+    prepStart,
+    earliest,
+    leadConflict: !!(prepStart && earliest && earliest < prepStart),
+  };
+}
+
+// ----- When a linked calendar event changes -----
+
+export interface EventChange {
+  project: Project;
+  kind: "moved" | "renamed" | "removed";
+  from: { title: string; start: string; end: string | null };
+  to: CalEvent | null;
+  /** Open, rule-based tasks and their recalculated dates. */
+  recalc: { task: Task; from: string | null; to: string | null }[];
+  /** Open tasks left alone: an agreed revised target, or no rule to recalculate from. */
+  flagged: Task[];
+}
+
+/** Compare a workflow project's saved event with the calendar today. Monthly (Workshop Wednesday) projects
+ *  cover several sessions, so for those only removal is reported; their dates are reviewed by hand. */
+export function eventChange(
+  pr: Project,
+  tasks: Task[],
+  byKey: Map<string, CalEvent>,
+): EventChange | null {
+  if (!pr.event?.key || pr.event.key.startsWith("ww-month-") || pr.event.key.startsWith("removed:"))
+    return null;
+  const now = byKey.get(pr.event.key) ?? null;
+  const from = { title: pr.event.title, start: pr.event.start, end: pr.event.end ?? null };
+  if (!now) return { project: pr, kind: "removed", from, to: null, recalc: [], flagged: [] };
+  const moved = now.start !== from.start || (now.end ?? null) !== (from.end ?? null);
+  if (!moved && now.title === from.title) return null;
+  const open = tasks.filter((t) => t.project_id === pr.id && t.status !== "done");
+  const recalc: EventChange["recalc"] = [];
+  const flagged: Task[] = [];
+  if (moved) {
+    for (const t of open) {
+      const rule = t.due_rule as (WhenRule & { session?: string | null }) | null;
+      if (!rule || t.revised_due) {
+        if (t.source === "workflow") flagged.push(t);
+        continue;
+      }
+      const to = dueFor(rule, { start: now.start, end: now.end }, now.start);
+      if (to !== t.due) recalc.push({ task: t, from: t.due, to });
+    }
+  }
+  return { project: pr, kind: moved ? "moved" : "renamed", from, to: now, recalc, flagged };
+}

@@ -10,6 +10,7 @@ import { Empty } from "./bits";
 import { CcProvider, type AdminTab, type Nav } from "./context";
 import { FutureWork, Overview, PeopleView, Workload } from "./AdminViews";
 import { ProjectsView } from "./Projects";
+import { EventsView } from "./Events";
 import { TeamList } from "./TeamList";
 import { TeamView } from "./TeamView";
 
@@ -111,6 +112,7 @@ export function CommandCentre() {
     ["overview", "Team overview"],
     ["people", "People"],
     ["projects", "Projects"],
+    ["events", "Events & workflows"],
     ["future", "Future work", model.scheduledTasks().length],
     ["workload", "Workload & delegate"],
     ["team-list", "Team list"],
@@ -175,6 +177,7 @@ export function CommandCentre() {
             {nav.tab === "overview" && <Overview />}
             {nav.tab === "people" && <PeopleView />}
             {nav.tab === "projects" && <ProjectsView />}
+            {nav.tab === "events" && <EventsView />}
             {nav.tab === "future" && <FutureWork />}
             {nav.tab === "workload" && <Workload />}
             {nav.tab === "team-list" && <TeamList />}

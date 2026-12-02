@@ -97,6 +97,8 @@ export interface Task {
   needs_confirmation: boolean;
   owner_role: string | null;
   rule: string | null;
+  /** How a workflow task's due date was worked out (recalculated when its event moves). */
+  due_rule: { k: string; d?: number; session?: string | null } | null;
   source_label: string | null;
   source_flag: string | null;
   created_at: string;

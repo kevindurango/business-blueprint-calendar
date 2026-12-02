@@ -3,7 +3,8 @@ import { toast } from "sonner";
 import type { Model } from "@/lib/cc/compute";
 import type { Actor } from "@/lib/cc/data";
 
-export type AdminTab = "overview" | "people" | "projects" | "future" | "workload" | "team-list";
+export type AdminTab =
+  "overview" | "people" | "projects" | "events" | "future" | "workload" | "team-list";
 
 export interface Nav {
   mode: "admin" | "team";

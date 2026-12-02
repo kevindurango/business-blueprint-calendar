@@ -20,6 +20,7 @@ import {
 } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList, TaskRow } from "./TaskRow";
+import { EventChanges } from "./EventChanges";
 
 // ---------------- Team overview ----------------
 
@@ -86,6 +87,8 @@ export function Overview() {
           </Button>
         </div>
       )}
+
+      <EventChanges />
 
       <Section title="Needs your attention" count={attention.length}>
         <TaskList
