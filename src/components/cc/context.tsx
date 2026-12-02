@@ -1,0 +1,56 @@
+import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { toast } from "sonner";
+import type { Model } from "@/lib/cc/compute";
+import type { Actor } from "@/lib/cc/data";
+
+export type AdminTab = "overview" | "people" | "projects" | "future" | "workload" | "team-list";
+
+export interface Nav {
+  mode: "admin" | "team";
+  tab: AdminTab;
+  personId: string | null;
+  projectId: string | null;
+  /** Admin previewing someone's worklist (team mode). */
+  previewId: string | null;
+  teamTab: "mine" | "team";
+}
+
+export interface CcCtx {
+  m: Model;
+  actor: Actor;
+  nav: Nav;
+  go: (patch: Partial<Nav>) => void;
+  refresh: () => Promise<unknown>;
+}
+
+const Ctx = createContext<CcCtx | null>(null);
+
+export function CcProvider({ value, children }: { value: CcCtx; children: ReactNode }) {
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useCc() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useCc outside CcProvider");
+  return v;
+}
+
+/** Run a save, show the outcome, and reload the data. Returns true on success. */
+export function useRun() {
+  const { refresh } = useCc();
+  return useCallback(
+    async (fn: () => Promise<unknown>, success?: string) => {
+      try {
+        await fn();
+        if (success) toast.success(success);
+        return true;
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Couldn't save. Reload and try again.");
+        return false;
+      } finally {
+        await refresh();
+      }
+    },
+    [refresh],
+  );
+}

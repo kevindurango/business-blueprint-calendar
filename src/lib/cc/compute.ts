@@ -1,0 +1,289 @@
+// The Command Centre's rules (overdue, scheduling, workload, focus, project health), following
+// the Command Centre rebuild spec. Pure functions over one data snapshot.
+import { addDays, dayDiff, fmtDate, today } from "./dates";
+import type { CcData, Focus, Milestone, Person, Priority, Project, Task } from "./types";
+
+export const WEIGHT: Record<Priority, number> = { critical: 3, high: 2, normal: 1, low: 0.5 };
+const STATUS_RANK = { blocked: 0, in_progress: 1, not_started: 2, done: 3 } as const;
+
+export const isOpen = (t: Task) => t.status !== "done";
+export const late = (t: Task) => isOpen(t) && !!t.due && (dayDiff(t.due) ?? 0) < 0;
+export const msDone = (m: Milestone) => m.status === "complete" || m.status === "done";
+export const firstName = (p: Person | undefined | null) => (p ? p.name.split(" ")[0] : "");
+
+/** Blocked, in progress, not started, done; then priority; then due date. */
+export const order = (a: Task, b: Task) =>
+  STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+  WEIGHT[b.priority] - WEIGHT[a.priority] ||
+  (a.due ?? "9999").localeCompare(b.due ?? "9999");
+
+export type Mode = "admin" | "team";
+
+export function createModel(data: CcData, mode: Mode) {
+  const now = today();
+  const people = [...data.people]
+    .filter((p) => p.active)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const personById = new Map(data.people.map((p) => [p.id, p]));
+  const projectById = new Map(data.projects.map((p) => [p.id, p]));
+  const milestoneById = new Map(data.milestones.map((m) => [m.id, m]));
+  const showRestricted = mode === "admin" && data.isAdmin;
+  const visible = <T extends { restricted: boolean }>(x: T) => showRestricted || !x.restricted;
+
+  const person = (id: string | null | undefined) => (id ? personById.get(id) : undefined);
+  const project = (id: string | null | undefined) => (id ? projectById.get(id) : undefined);
+  const milestone = (id: string | null | undefined) => (id ? milestoneById.get(id) : undefined);
+
+  // ----- Scheduling ("Future work") -----
+  const leadDays = (pr: Project | undefined) => {
+    const v = pr?.activation_lead_days;
+    return v === null || v === undefined || Number.isNaN(Number(v))
+      ? 7
+      : Math.min(365, Math.max(0, Number(v)));
+  };
+  const msActiveFrom = (m: Milestone | undefined): { date: string; src: string } | null => {
+    if (!m) return null;
+    if (m.active_from) return { date: m.active_from, src: "Set on the milestone" };
+    if (m.work_start) {
+      const l = leadDays(project(m.project_id));
+      return {
+        date: addDays(m.work_start, -l),
+        src: `${l} days before work starts (${fmtDate(m.work_start)})`,
+      };
+    }
+    return null;
+  };
+  const activation = (t: Task) =>
+    t.active_from
+      ? { date: t.active_from, src: "Set on this task" }
+      : msActiveFrom(milestone(t.milestone_id));
+  const mustShow = (t: Task) => {
+    const n = dayDiff(t.due);
+    return (
+      late(t) ||
+      t.status === "blocked" ||
+      t.follow_up?.kind === "decision" ||
+      (n !== null && n <= 7)
+    );
+  };
+  const isScheduled = (t: Task) => {
+    const a = activation(t);
+    return isOpen(t) && !!a && a.date > now && !mustShow(t);
+  };
+  const msScheduled = (m: Milestone) => {
+    const a = msActiveFrom(m);
+    return !!a && a.date > now && !msDone(m);
+  };
+
+  const tasks = data.tasks.filter(visible);
+  const milestones = data.milestones.filter((m) => visible(m) && m.status !== "cancelled");
+  const projects = data.projects.filter(visible).sort((a, b) => a.name.localeCompare(b.name));
+
+  /** A person's working list: their tasks that aren't scheduled for later (done included). */
+  const tasksOf = (pid: string) => tasks.filter((t) => t.person_id === pid && !isScheduled(t));
+  const milestonesOf = (pid: string) =>
+    milestones.filter((m) => m.owner_id === pid && !msScheduled(m));
+  const scheduledTasks = () =>
+    tasks
+      .filter(isScheduled)
+      .sort(
+        (a, b) =>
+          activation(a)!.date.localeCompare(activation(b)!.date) ||
+          (a.due ?? "9999").localeCompare(b.due ?? "9999"),
+      );
+
+  // ----- People -----
+  const stats = (pid: string) => {
+    const all = tasksOf(pid);
+    const open = all.filter(isOpen);
+    const within = (t: Task, max: number) => {
+      const n = dayDiff(t.due);
+      return n !== null && n >= 0 && n <= max;
+    };
+    return {
+      all,
+      open: open.length,
+      ns: open.filter((t) => t.status === "not_started").length,
+      ip: open.filter((t) => t.status === "in_progress").length,
+      bl: open.filter((t) => t.status === "blocked").length,
+      done14: all.filter((t) => t.status === "done" && (dayDiff(t.completed_at) ?? -999) >= -14)
+        .length,
+      overdue: open.filter(late),
+      week: open.filter((t) => within(t, 7)),
+      hi: open.filter((t) => t.priority === "critical" || t.priority === "high"),
+      load: open.reduce((s, t) => s + (WEIGHT[t.priority] ?? 1) + (late(t) ? 1 : 0), 0),
+    };
+  };
+  const loadLabel = (l: number): [string, "none" | "light" | "mod" | "heavy"] =>
+    l === 0
+      ? ["No open tasks", "none"]
+      : l < 4
+        ? ["Low task load", "light"]
+        : l < 8
+          ? ["Medium task load", "mod"]
+          : ["High task load", "heavy"];
+  const maxLoad = () => Math.max(8, ...people.map((p) => stats(p.id).load));
+
+  // ----- Today's focus -----
+  const score = (t: Task) => {
+    let s = 0;
+    const why: string[] = [];
+    const n = dayDiff(t.due);
+    if (n !== null) {
+      if (n < 0) {
+        s += 100 + Math.min(-n, 30);
+        why.push(n === -1 ? "Overdue 1 day" : `Overdue ${-n} days`);
+      } else if (n <= 2) {
+        s += 60;
+        why.push(n === 0 ? "Due today" : n === 1 ? "Due tomorrow" : "Due in 2 days");
+      } else if (n <= 7) {
+        s += 35;
+        why.push("Due this week");
+      } else if (n <= 14) {
+        s += 15;
+        why.push("Due within 2 weeks");
+      }
+    }
+    if (t.priority === "critical") {
+      s += 50;
+      why.push("Critical");
+    } else if (t.priority === "high") {
+      s += 30;
+      why.push("High priority");
+    } else if (t.priority === "low") s -= 10;
+    if (t.status === "in_progress") {
+      s += 20;
+      why.push("Already in progress");
+    }
+    if (t.milestone_id) {
+      s += 10;
+      why.push("Part of a milestone");
+    }
+    return { s, why: why.length ? why : ["Next in line (no due date or priority set)"] };
+  };
+  const suggested = (pid: string) => {
+    const list = tasksOf(pid)
+      .filter((t) => t.status === "not_started" || t.status === "in_progress")
+      .map((t) => ({ t, ...score(t) }))
+      .sort((a, b) => b.s - a.s || (a.t.due ?? "9999").localeCompare(b.t.due ?? "9999"));
+    const strong = list.filter((x) => x.s >= 30).length;
+    const n = list.length <= 3 ? list.length : Math.min(5, Math.max(3, strong));
+    return list.slice(0, n);
+  };
+  const chosenFocus = (pid: string): Focus | undefined =>
+    data.focus.find((f) => f.person_id === pid && f.date === now);
+  /** The focus list: the person's chosen tasks for today (open, theirs, visible), else the suggestion. */
+  const focusFor = (pid: string) => {
+    const chosen = chosenFocus(pid);
+    if (chosen && Array.isArray(chosen.ids)) {
+      const items = chosen.ids
+        .map((id) => tasks.find((t) => t.id === id))
+        .filter((t): t is Task => !!t && t.person_id === pid && isOpen(t) && !isScheduled(t))
+        .slice(0, 5);
+      return { items, chosen, suggestedIds: new Set(suggested(pid).map((x) => x.t.id)) };
+    }
+    const s = suggested(pid);
+    return {
+      items: s.map((x) => x.t),
+      chosen,
+      suggestedIds: new Set(s.map((x) => x.t.id)),
+      why: new Map(s.map((x) => [x.t.id, x.why])),
+    };
+  };
+
+  // ----- Projects -----
+  const projTasks = (id: string) => tasks.filter((t) => t.project_id === id);
+  const projMs = (id: string) =>
+    milestones
+      .filter((m) => m.project_id === id)
+      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+  const counts = (ts: Task[]) => {
+    const done = ts.filter((t) => t.status === "done").length;
+    return {
+      total: ts.length,
+      done,
+      in_progress: ts.filter((t) => t.status === "in_progress").length,
+      not_started: ts.filter((t) => t.status === "not_started").length,
+      blocked: ts.filter((t) => t.status === "blocked").length,
+      overdue: ts.filter(late).length,
+      pct: ts.length ? Math.round((done / ts.length) * 100) : null,
+    };
+  };
+  const gaps = (pr: Project) => {
+    const g: string[] = [];
+    if (!pr.goal) g.push("No outcome written");
+    if (!pr.lead_id) g.push("No lead");
+    if (!pr.start) g.push("No start date");
+    if (!pr.target) g.push("No end date");
+    if (!projMs(pr.id).length) g.push("No milestones");
+    if (!projTasks(pr.id).length) g.push("No tasks");
+    if (!pr.health || !pr.health_reviewed) g.push("Status not reviewed");
+    return g;
+  };
+  const msTasks = (mid: string) => tasks.filter((t) => t.milestone_id === mid);
+  const msAtRisk = (m: Milestone) => {
+    const c = counts(msTasks(m.id));
+    const n = dayDiff(m.due);
+    return !msDone(m) && n !== null && n <= 7 && (c.total === 0 || c.done < c.total);
+  };
+
+  /** "Project › Milestone", or "day-to-day" for tasks outside a project. */
+  const where = (t: Task) => {
+    const pr = project(t.project_id);
+    const ms = milestone(t.milestone_id);
+    if (pr && ms) return `${pr.name} › ${ms.name}`;
+    if (pr) return pr.name;
+    if (ms) return `Milestone: ${ms.name} (no project yet)`;
+    return "No project yet · day-to-day";
+  };
+
+  const dueText = (t: Task) => {
+    if (t.status === "done") return t.completed_at ? `Done ${fmtDate(t.completed_at)}` : "Done";
+    if (!t.due) return "No due date";
+    const n = dayDiff(t.due)!;
+    if (n < 0 && t.needs_confirmation) return `Past due ${fmtDate(t.due)} · needs confirmation`;
+    if (n < 0)
+      return `Overdue ${n === -1 ? "1 day" : `${-n} days`} (${fmtDate(t.due)})${t.revised_due ? ` · revised to ${fmtDate(t.revised_due)}` : ""}`;
+    if (n === 0) return "Due today";
+    if (n === 1) return "Due tomorrow";
+    return `Due ${fmtDate(t.due)}`;
+  };
+
+  return {
+    now,
+    data,
+    mode,
+    people,
+    tasks,
+    milestones,
+    projects,
+    person,
+    project,
+    milestone,
+    leadDays,
+    msActiveFrom,
+    activation,
+    mustShow,
+    isScheduled,
+    msScheduled,
+    tasksOf,
+    milestonesOf,
+    scheduledTasks,
+    stats,
+    loadLabel,
+    maxLoad,
+    suggested,
+    chosenFocus,
+    focusFor,
+    projTasks,
+    projMs,
+    counts,
+    gaps,
+    msTasks,
+    msAtRisk,
+    where,
+    dueText,
+  };
+}
+
+export type Model = ReturnType<typeof createModel>;

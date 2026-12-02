@@ -1,0 +1,1225 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { dayDiff, fmtDate, fmtDateYear, fmtTime, plural } from "@/lib/cc/dates";
+import { firstName, isOpen, late, msDone, order } from "@/lib/cc/compute";
+import * as act from "@/lib/cc/data";
+import {
+  HEALTH_LABEL,
+  MS_LABEL,
+  PRIORITIES,
+  PRIORITY_LABEL,
+  PROJECT_STATUS_LABEL,
+  STATUSES,
+  STATUS_LABEL,
+  type Health,
+  type Milestone,
+  type Project,
+  type ProjectStatus,
+  type Task,
+} from "@/lib/cc/types";
+import { Card, Empty, Label, Pill, Section, StatusBar, fieldClass } from "./bits";
+import { useCc, useRun } from "./context";
+import { TaskList } from "./TaskRow";
+
+const HEALTH_CLASS: Record<Health, string> = {
+  on_track: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  at_risk: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  off_track: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+};
+
+function HealthPill({ pr }: { pr: Project }) {
+  if (!pr.health)
+    return <Pill className="border border-border text-muted-foreground">Status not set</Pill>;
+  return (
+    <Pill className={HEALTH_CLASS[pr.health]}>
+      {HEALTH_LABEL[pr.health]}
+      {!pr.health_reviewed && " (default, not reviewed)"}
+    </Pill>
+  );
+}
+
+export function ProjectsView() {
+  const { m, nav, go } = useCc();
+  const [creating, setCreating] = useState(false);
+  const pr = m.project(nav.projectId);
+  if (pr && m.projects.includes(pr)) return <ProjectPage pr={pr} />;
+  const active = m.projects.filter((p) => p.status !== "completed" && p.status !== "cancelled");
+  const completed = m.projects.filter((p) => p.status === "completed");
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-display text-2xl font-semibold tracking-tight">Projects</h1>
+        {!creating && <Button onClick={() => setCreating(true)}>+ New project</Button>}
+      </div>
+      {creating && (
+        <div className="mt-4">
+          <ProjectForm
+            onDone={(id) => {
+              setCreating(false);
+              if (id) go({ projectId: id });
+            }}
+          />
+        </div>
+      )}
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        {active.map((p) => {
+          const ts = m.projTasks(p.id);
+          const c = m.counts(ts);
+          const sched = ts.filter(m.isScheduled).length;
+          const gaps = m.gaps(p);
+          return (
+            <Card key={p.id} onClick={() => go({ projectId: p.id })}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <HealthPill pr={p} />
+                {p.status !== "active" && (
+                  <Pill className="bg-muted text-muted-foreground">
+                    {PROJECT_STATUS_LABEL[p.status]}
+                  </Pill>
+                )}
+                {p.restricted && (
+                  <Pill className="bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200">
+                    Restricted · management only
+                  </Pill>
+                )}
+                {p.event && (
+                  <Pill className="bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                    Event · {fmtDate(p.event.start)}
+                  </Pill>
+                )}
+              </div>
+              <div className="mt-2 font-semibold">{p.name}</div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                Lead: {m.person(p.lead_id)?.name ?? "No lead"} · Dates:{" "}
+                {p.start ? fmtDateYear(p.start) : "No start"} →{" "}
+                {p.target ? fmtDateYear(p.target) : "no end date"}
+              </div>
+              <div className="mt-3">
+                <StatusBar c={c} />
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {c.total
+                  ? `${c.pct}% complete · ${c.done} of ${c.total} tasks done`
+                  : "No tasks yet"}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {plural(m.projMs(p.id).length, "milestone")} · {c.in_progress} in progress ·{" "}
+                {c.not_started} not started · {c.blocked} blocked
+                {sched ? ` · ${sched} scheduled` : ""}
+              </div>
+              {gaps.length > 0 && (
+                <div className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                  Missing: {gaps.join(" · ")}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+      {!active.length && <Empty>No active projects yet.</Empty>}
+      {completed.length > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground">
+          Completed: {completed.map((p) => p.name).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ProjectPage({ pr }: { pr: Project }) {
+  const { m, go, actor } = useCc();
+  const run = useRun();
+  const [editing, setEditing] = useState(false);
+  const [addingMs, setAddingMs] = useState(false);
+  const [addingTask, setAddingTask] = useState<string | null>(null); // "" = no milestone
+  const ts = m.projTasks(pr.id);
+  const mss = m.projMs(pr.id);
+  const c = m.counts(ts);
+  const gaps = m.gaps(pr);
+  const notes = m.data.notes
+    .filter((n) => n.project_id === pr.id)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const history = m.data.activity
+    .filter((a) => a.project_id === pr.id)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const days = dayDiff(pr.target);
+  const open = ts.filter(isOpen);
+  const within7 = (t: Task) => {
+    const n = dayDiff(t.due);
+    return n !== null && n >= 0 && n <= 7;
+  };
+  const attention: [string, string[]][] = [
+    ["Overdue tasks", open.filter(late).map(taskLine)],
+    ["Blocked tasks", open.filter((t) => t.status === "blocked").map(taskLine)],
+    ["Due in the next 7 days", open.filter(within7).map(taskLine)],
+    ["Tasks without an owner", open.filter((t) => !t.person_id).map(taskLine)],
+    [
+      "Milestones at risk (due within 7 days or overdue, work outstanding)",
+      mss.filter(m.msAtRisk).map(msLine),
+    ],
+    [
+      "Milestones with outstanding tasks",
+      mss.filter((x) => !msDone(x) && m.msTasks(x.id).some(isOpen)).map(msLine),
+    ],
+    ["Milestones with no tasks yet", mss.filter((x) => !m.msTasks(x.id).length).map(msLine)],
+    [
+      "Milestones without an owner or due date",
+      mss.filter((x) => !x.owner_id || !x.due).map(msLine),
+    ],
+  ].filter(([, items]) => (items as string[]).length) as [string, string[]][];
+  const unlinked = ts.filter((t) => !t.milestone_id).length;
+
+  function taskLine(t: Task) {
+    return `${t.title} · ${m.person(t.person_id)?.name ?? "Unassigned"} · ${m.dueText(t)}`;
+  }
+  function msLine(x: Milestone) {
+    return `${x.name} · ${x.due ? `due ${fmtDate(x.due)}` : "no due date"} · ${m.person(x.owner_id)?.name ?? "no owner"}`;
+  }
+
+  // Who's doing what
+  const assignees = new Map<string, Task[]>();
+  for (const t of ts) {
+    const k = t.person_id ?? "";
+    assignees.set(k, [...(assignees.get(k) ?? []), t]);
+  }
+  const whoRows = [...assignees]
+    .map(([pid, list]) => ({ pid, name: m.person(pid)?.name ?? "Unassigned", c: m.counts(list) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <div>
+      <Button variant="ghost" size="sm" onClick={() => go({ projectId: null })}>
+        ← All projects
+      </Button>
+      <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {pr.restricted ? "Restricted project · management only" : "Project"}
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-display text-2xl font-semibold tracking-tight">{pr.name}</h1>
+        {!editing && (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            Edit project
+          </Button>
+        )}
+      </div>
+      {editing && (
+        <div className="mt-4">
+          <ProjectForm pr={pr} onDone={() => setEditing(false)} />
+        </div>
+      )}
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <Card>
+          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Outcome</dt>
+            <dd>{pr.goal || "Not written yet"}</dd>
+            {pr.description && (
+              <>
+                <dt className="text-muted-foreground">Description</dt>
+                <dd className="whitespace-pre-wrap">{pr.description}</dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Lead</dt>
+            <dd>{m.person(pr.lead_id)?.name ?? "No lead"}</dd>
+            <dt className="text-muted-foreground">Start</dt>
+            <dd>{pr.start ? fmtDateYear(pr.start) : "No start date"}</dd>
+            <dt className="text-muted-foreground">End / target</dt>
+            <dd>
+              {pr.target
+                ? `${fmtDateYear(pr.target)}${days !== null ? (days < 0 ? " (passed)" : ` · ${plural(days, "day")} to go`) : ""}`
+                : "No end date"}
+            </dd>
+            {pr.event && (
+              <>
+                <dt className="text-muted-foreground">Calendar event</dt>
+                <dd>
+                  {pr.event.title} · {fmtDateYear(pr.event.start)}
+                  {pr.event.end && ` – ${fmtDateYear(pr.event.end)}`}
+                </dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">State</dt>
+            <dd>{PROJECT_STATUS_LABEL[pr.status]}</dd>
+          </dl>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <HealthPill pr={pr} />
+            <select
+              className={cn(fieldClass, "h-8 w-auto")}
+              value=""
+              aria-label="Change status"
+              onChange={(e) => {
+                const h = e.target.value as Health;
+                if (h)
+                  void run(
+                    () => act.setHealth(actor, pr.id, h, HEALTH_LABEL[h]),
+                    `Status: ${HEALTH_LABEL[h]}`,
+                  );
+              }}
+            >
+              <option value="">Change status…</option>
+              {(Object.keys(HEALTH_LABEL) as Health[]).map((h) => (
+                <option key={h} value={h}>
+                  {HEALTH_LABEL[h]}
+                </option>
+              ))}
+            </select>
+          </div>
+          {pr.health_reviewed && pr.health_by && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Set by {pr.health_by} · {fmtTime(pr.health_at)} · management only
+            </p>
+          )}
+        </Card>
+        <Card>
+          <h3 className="font-semibold">Progress</h3>
+          <div className="mt-2">
+            <StatusBar c={c} />
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {c.total ? `${c.pct}% complete · ${c.done} of ${c.total} tasks done` : "No tasks yet"} ·{" "}
+            {plural(mss.length, "milestone")} ({mss.filter(msDone).length} done) · {c.in_progress}{" "}
+            in progress · {c.not_started} not started · {c.blocked} blocked · {c.overdue} overdue
+          </p>
+          {gaps.length > 0 && (
+            <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
+              Missing information: {gaps.join(" · ")}
+            </p>
+          )}
+          <h3 className="mt-4 font-semibold">
+            Project notes{" "}
+            <span className="text-xs font-normal text-muted-foreground">management only</span>
+          </h3>
+          <ProjectNoteForm projectId={pr.id} />
+          <ul className="mt-2 space-y-2 text-sm">
+            {notes.map((n) => (
+              <li key={n.id} className="rounded-lg border border-border p-2">
+                <p className="whitespace-pre-wrap">{n.text}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {n.by_label} · {fmtTime(n.at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+
+      <Section title="Needs attention">
+        {attention.length ? (
+          <div className="grid gap-3 md:grid-cols-2">
+            {attention.map(([title, items]) => (
+              <Card key={title}>
+                <div className="text-sm font-semibold">
+                  {title} <span className="text-muted-foreground">({items.length})</span>
+                </div>
+                <ul className="mt-1 list-disc pl-5 text-sm">
+                  {items.slice(0, 8).map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ul>
+                {items.length > 8 && (
+                  <p className="mt-1 text-xs text-muted-foreground">and {items.length - 8} more</p>
+                )}
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <Empty>Nothing overdue, blocked, due soon or unowned.</Empty>
+        )}
+      </Section>
+
+      <Section
+        title="Milestones"
+        count={mss.length}
+        action={
+          !addingMs && (
+            <Button size="sm" variant="outline" onClick={() => setAddingMs(true)}>
+              + Add milestone
+            </Button>
+          )
+        }
+      >
+        {addingMs && (
+          <div className="mb-3">
+            <MilestoneForm pr={pr} onDone={() => setAddingMs(false)} />
+          </div>
+        )}
+        {mss.length ? (
+          <div className="space-y-3">
+            {mss.map((x) => (
+              <MilestoneBlock
+                key={x.id}
+                ms={x}
+                pr={pr}
+                onAddTask={() => setAddingTask(x.id)}
+                addingTask={addingTask === x.id}
+                onTaskDone={() => setAddingTask(null)}
+              />
+            ))}
+          </div>
+        ) : (
+          <Empty>
+            No milestones for this project yet. Add one for each stage or deliverable, then link
+            tasks to it.
+          </Empty>
+        )}
+        {unlinked > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {plural(unlinked, "task")} in this project {unlinked === 1 ? "isn't" : "aren't"} linked
+            to a milestone. They're listed under All tasks.
+          </p>
+        )}
+      </Section>
+
+      <Section title="Who's doing what">
+        {whoRows.length ? (
+          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  {[
+                    "Person",
+                    "Done",
+                    "In progress",
+                    "Not started",
+                    "Blocked",
+                    "Overdue",
+                    "Progress",
+                  ].map((h) => (
+                    <th key={h} className="px-3 py-2 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {whoRows.map((r) => (
+                  <tr
+                    key={r.pid || "none"}
+                    className={cn(r.pid && "cursor-pointer hover:bg-muted/50")}
+                    onClick={() => r.pid && go({ tab: "people", personId: r.pid })}
+                  >
+                    <td className="px-3 py-2 font-medium">
+                      {r.name}
+                      {r.pid === pr.lead_id && (
+                        <span className="ml-1 text-xs text-muted-foreground">(lead)</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2">{r.c.done}</td>
+                    <td className="px-3 py-2">{r.c.in_progress}</td>
+                    <td className="px-3 py-2">{r.c.not_started}</td>
+                    <td className="px-3 py-2">{r.c.blocked}</td>
+                    <td className="px-3 py-2 text-red-600">{r.c.overdue || ""}</td>
+                    <td className="min-w-[120px] px-3 py-2">
+                      <StatusBar c={r.c} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty>No tasks in this project yet.</Empty>
+        )}
+      </Section>
+
+      <Section
+        title="All tasks"
+        count={ts.length}
+        action={
+          addingTask !== "" && (
+            <Button size="sm" variant="outline" onClick={() => setAddingTask("")}>
+              + Add task
+            </Button>
+          )
+        }
+      >
+        {addingTask === "" && (
+          <div className="mb-3">
+            <ProjectTaskForm pr={pr} milestoneId="" onDone={() => setAddingTask(null)} />
+          </div>
+        )}
+        <TaskFilters ts={ts} mss={mss} />
+      </Section>
+
+      <Section title="Project history">
+        {history.length ? (
+          <ul className="space-y-1 text-sm text-muted-foreground">
+            {history.map((h) => (
+              <li key={h.id}>
+                {fmtTime(h.at)} · {h.by_label}: {h.text}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No project changes recorded yet. Each task keeps its own history.
+          </p>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function MilestoneBlock({
+  ms,
+  pr,
+  onAddTask,
+  addingTask,
+  onTaskDone,
+}: {
+  ms: Milestone;
+  pr: Project;
+  onAddTask: () => void;
+  addingTask: boolean;
+  onTaskDone: () => void;
+}) {
+  const { m } = useCc();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const ts = m.msTasks(ms.id).sort(order);
+  const c = m.counts(ts);
+  const n = dayDiff(ms.due);
+  const act = m.msActiveFrom(ms);
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Pill
+          className={
+            msDone(ms)
+              ? "bg-emerald-100 text-emerald-900"
+              : ms.status === "blocked"
+                ? "bg-red-100 text-red-900"
+                : ms.status === "not_started"
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-sky-100 text-sky-900"
+          }
+        >
+          {MS_LABEL[ms.status]}
+        </Pill>
+        {ms.due && (
+          <Pill
+            className={
+              n !== null && n < 0 && !msDone(ms)
+                ? "bg-red-600 text-white"
+                : "border border-border text-muted-foreground"
+            }
+          >
+            Due {fmtDate(ms.due)}
+          </Pill>
+        )}
+        {m.msAtRisk(ms) && <Pill className="bg-amber-100 text-amber-900">At risk</Pill>}
+        {ms.source === "team" && (
+          <Pill className="bg-teal-100 text-teal-900">
+            Added by {firstName(m.person(ms.created_by_person))}
+          </Pill>
+        )}
+        {act && (
+          <Pill className="border border-dashed border-border text-muted-foreground">
+            {act.date > m.now
+              ? `Scheduled · active from ${fmtDate(act.date)}`
+              : `Active since ${fmtDate(act.date)}`}
+          </Pill>
+        )}
+      </div>
+      <div className="mt-2 font-semibold">{ms.name}</div>
+      {ms.description && (
+        <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{ms.description}</p>
+      )}
+      {ms.deliverable && (
+        <p className="mt-1 text-sm">
+          <span className="text-muted-foreground">Deliverable:</span> {ms.deliverable}
+        </p>
+      )}
+      <p className="mt-1 text-xs text-muted-foreground">
+        Owner: {m.person(ms.owner_id)?.name ?? "No owner"} · {c.done} of {c.total} tasks done ·{" "}
+        {c.blocked} blocked · {c.total - c.done} outstanding
+        {ms.planned_start && ` · planned start ${fmtDate(ms.planned_start)}`}
+      </p>
+      <div className="mt-2">
+        <StatusBar c={c} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>
+          {open ? "Hide tasks" : `Open (${ts.length})`}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setEditing(!editing)}>
+          Edit
+        </Button>
+      </div>
+      {editing && (
+        <div className="mt-3">
+          <MilestoneForm pr={pr} ms={ms} onDone={() => setEditing(false)} />
+        </div>
+      )}
+      {open && (
+        <div className="mt-3 space-y-2">
+          <TaskList tasks={ts} showPerson empty="No tasks linked to this milestone yet." />
+          {addingTask ? (
+            <ProjectTaskForm pr={pr} milestoneId={ms.id} onDone={onTaskDone} />
+          ) : (
+            <Button size="sm" variant="outline" onClick={onAddTask}>
+              + Add task to this milestone
+            </Button>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+type GroupBy = "status" | "person" | "milestone" | "priority" | "due";
+
+function TaskFilters({ ts, mss }: { ts: Task[]; mss: Milestone[] }) {
+  const { m } = useCc();
+  const [group, setGroup] = useState<GroupBy>("status");
+  const [status, setStatus] = useState("all");
+  const [personF, setPersonF] = useState("all");
+  const [msF, setMsF] = useState("all");
+  const [prioF, setPrioF] = useState("all");
+  const [show, setShow] = useState("all");
+  const list = ts
+    .filter((t) => status === "all" || (status === "open" ? isOpen(t) : t.status === status))
+    .filter(
+      (t) => personF === "all" || (personF === "none" ? !t.person_id : t.person_id === personF),
+    )
+    .filter((t) => msF === "all" || (msF === "none" ? !t.milestone_id : t.milestone_id === msF))
+    .filter((t) => prioF === "all" || t.priority === prioF)
+    .filter(
+      (t) =>
+        show === "all" || (show === "active" ? isOpen(t) && !m.isScheduled(t) : m.isScheduled(t)),
+    )
+    .sort(order);
+  // Group keys are "<sort key>|<label>" so groups sort in a fixed order but show a clean label.
+  const dueBucket = (t: Task) => {
+    if (t.status === "done") return "5|Done";
+    const n = dayDiff(t.due);
+    if (n === null) return "4|No due date";
+    if (n < 0) return "0|Overdue";
+    if (n <= 7) return "1|Due within 7 days";
+    if (n <= 30) return "2|Due within 30 days";
+    return "3|Later";
+  };
+  const keyOf = (t: Task): string => {
+    switch (group) {
+      case "status":
+        return `${["blocked", "in_progress", "not_started", "done"].indexOf(t.status)}|${STATUS_LABEL[t.status]}`;
+      case "priority":
+        return `${PRIORITIES.indexOf(t.priority)}|${PRIORITY_LABEL[t.priority]}`;
+      case "person": {
+        const n = m.person(t.person_id)?.name;
+        return n ? `0${n}|${n}` : "1|Unassigned";
+      }
+      case "milestone": {
+        const n = m.milestone(t.milestone_id)?.name;
+        return n ? `0${n}|${n}` : "1|No milestone";
+      }
+      case "due":
+        return dueBucket(t);
+    }
+  };
+  const groups = new Map<string, Task[]>();
+  for (const t of list) {
+    const k = keyOf(t);
+    groups.set(k, [...(groups.get(k) ?? []), t]);
+  }
+  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b));
+  const assigneeIds = [...new Set(ts.map((t) => t.person_id).filter(Boolean))] as string[];
+  const sel = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    opts: [string, string][],
+  ) => (
+    <div>
+      <Label>{label}</Label>
+      <select
+        className={fieldClass}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        aria-label={label}
+      >
+        {opts.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  return (
+    <div>
+      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+        {sel("Group by", group, (v) => setGroup(v as GroupBy), [
+          ["status", "Status"],
+          ["person", "Person"],
+          ["milestone", "Milestone"],
+          ["priority", "Priority"],
+          ["due", "Due date"],
+        ])}
+        {sel("Status", status, setStatus, [
+          ["all", "All"],
+          ["open", "All open"],
+          ...STATUSES.map((s) => [s, STATUS_LABEL[s]] as [string, string]),
+        ])}
+        {sel("Person", personF, setPersonF, [
+          ["all", "Everyone"],
+          ...assigneeIds.map((id) => [id, m.person(id)?.name ?? "Unknown"] as [string, string]),
+          ["none", "Unassigned"],
+        ])}
+        {sel("Milestone", msF, setMsF, [
+          ["all", "All"],
+          ["none", "No milestone"],
+          ...mss.map((x) => [x.id, x.name] as [string, string]),
+        ])}
+        {sel("Priority", prioF, setPrioF, [
+          ["all", "All"],
+          ...PRIORITIES.map((p) => [p, PRIORITY_LABEL[p]] as [string, string]),
+        ])}
+        {sel("Show", show, setShow, [
+          ["all", "All (full plan)"],
+          ["active", "Active only"],
+          ["scheduled", "Scheduled only"],
+        ])}
+      </div>
+      {!ts.length ? (
+        <Empty>No tasks in this project yet.</Empty>
+      ) : !list.length ? (
+        <Empty>No tasks match these filters.</Empty>
+      ) : (
+        <div className="space-y-4">
+          {sorted.map(([k, items]) => (
+            <div key={k}>
+              <h3 className="mb-2 text-sm font-semibold">
+                {k.slice(k.indexOf("|") + 1)}{" "}
+                <span className="font-normal text-muted-foreground">{items.length}</span>
+              </h3>
+              <TaskList tasks={items} showPerson />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Forms ----------------
+
+export function ProjectForm({ pr, onDone }: { pr?: Project; onDone: (id?: string) => void }) {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const [f, setF] = useState({
+    name: pr?.name ?? "",
+    goal: pr?.goal ?? "",
+    description: pr?.description ?? "",
+    lead_id: pr?.lead_id ?? "",
+    start: pr?.start ?? "",
+    target: pr?.target ?? "",
+    status: pr?.status ?? "active",
+    lead: pr?.activation_lead_days?.toString() ?? "",
+    restricted: pr?.restricted ?? false,
+  });
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  return (
+    <form
+      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!f.name.trim()) return toast.error("Give the project a name");
+        if (f.start && f.target && f.target < f.start)
+          return toast.error("The end date can't be before the start date");
+        const lead = f.lead === "" ? null : Math.min(365, Math.max(0, Number(f.lead)));
+        const fields: Partial<Project> = {
+          name: f.name.trim().slice(0, 160),
+          goal: f.goal.slice(0, 2000),
+          description: f.description.slice(0, 5000),
+          lead_id: f.lead_id || null,
+          start: f.start || null,
+          target: f.target || null,
+          status: f.status as ProjectStatus,
+          activation_lead_days: lead,
+        };
+        if (!pr) {
+          void run(async () => {
+            const id = await act.saveProject(
+              actor,
+              null,
+              { ...fields, restricted: f.restricted },
+              `Created this project${f.restricted ? " (restricted)" : ""}`,
+            );
+            onDone(id);
+          }, "Project created");
+          return;
+        }
+        const names: [keyof Project, string][] = [
+          ["name", "name"],
+          ["goal", "outcome"],
+          ["description", "description"],
+          ["lead_id", "lead"],
+          ["start", "start date"],
+          ["target", "end date"],
+          ["status", "state"],
+          ["activation_lead_days", "activation lead"],
+        ];
+        const changed = names
+          .filter(([k]) => (fields[k] ?? null) !== (pr[k] ?? null))
+          .map(([, l]) => l);
+        const leadNote =
+          fields.lead_id !== pr.lead_id
+            ? ` (lead: ${m.person(fields.lead_id)?.name ?? "none"})`
+            : "";
+        void run(
+          async () => {
+            if (changed.length)
+              await act.saveProject(
+                actor,
+                pr.id,
+                fields,
+                `Changed ${changed.join(", ")}${leadNote}`,
+              );
+            if (f.restricted !== pr.restricted)
+              await act.setProjectRestricted(actor, pr.id, f.restricted);
+            onDone(pr.id);
+          },
+          f.restricted !== pr.restricted
+            ? f.restricted
+              ? "Restricted: only admins can see this project now"
+              : "The team can see this project now"
+            : "Project saved",
+        );
+      }}
+    >
+      <div className="md:col-span-2">
+        <Label htmlFor="pf-name">Name</Label>
+        <input
+          id="pf-name"
+          className={fieldClass}
+          value={f.name}
+          maxLength={160}
+          onChange={(e) => set({ name: e.target.value })}
+          required
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Label htmlFor="pf-goal">Outcome</Label>
+        <Textarea
+          id="pf-goal"
+          rows={2}
+          value={f.goal}
+          maxLength={2000}
+          onChange={(e) => set({ goal: e.target.value })}
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Label htmlFor="pf-desc">Description</Label>
+        <Textarea
+          id="pf-desc"
+          rows={3}
+          value={f.description}
+          maxLength={5000}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="pf-lead">Lead</Label>
+        <select
+          id="pf-lead"
+          className={fieldClass}
+          value={f.lead_id}
+          onChange={(e) => set({ lead_id: e.target.value })}
+        >
+          <option value="">No lead</option>
+          {m.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="pf-state">State</Label>
+        <select
+          id="pf-state"
+          className={fieldClass}
+          value={f.status}
+          onChange={(e) => set({ status: e.target.value as ProjectStatus })}
+        >
+          {(["draft", "active", "on_hold", "completed"] as ProjectStatus[]).map((s) => (
+            <option key={s} value={s}>
+              {PROJECT_STATUS_LABEL[s]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="pf-start">Start</Label>
+        <input
+          id="pf-start"
+          type="date"
+          className={fieldClass}
+          value={f.start}
+          onChange={(e) => set({ start: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="pf-end">End / target</Label>
+        <input
+          id="pf-end"
+          type="date"
+          className={fieldClass}
+          value={f.target}
+          onChange={(e) => set({ target: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="pf-lead-days">Activation lead (days before work starts)</Label>
+        <input
+          id="pf-lead-days"
+          type="number"
+          min={0}
+          max={365}
+          placeholder="7"
+          className={fieldClass}
+          value={f.lead}
+          onChange={(e) => set({ lead: e.target.value })}
+        />
+      </div>
+      <label className="flex items-center gap-2 self-end text-sm">
+        <input
+          type="checkbox"
+          checked={f.restricted}
+          onChange={(e) => set({ restricted: e.target.checked })}
+        />{" "}
+        Restricted (management only)
+      </label>
+      <div className="flex gap-2 md:col-span-2">
+        <Button type="submit">{pr ? "Save project" : "Create project"}</Button>
+        <Button type="button" variant="ghost" onClick={() => onDone()}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function MilestoneForm({ pr, ms, onDone }: { pr: Project; ms?: Milestone; onDone: () => void }) {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const [f, setF] = useState({
+    name: ms?.name ?? "",
+    description: ms?.description ?? "",
+    deliverable: ms?.deliverable ?? "",
+    owner_id: ms?.owner_id ?? "",
+    due: ms?.due ?? "",
+    status: ms?.status ?? "not_started",
+    work_start: ms?.work_start ?? "",
+    active_from: ms?.active_from ?? "",
+  });
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  return (
+    <form
+      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!f.name.trim()) return toast.error("Give the milestone a name");
+        const fields: Partial<Milestone> = {
+          name: f.name.trim().slice(0, 160),
+          description: f.description.slice(0, 5000),
+          deliverable: f.deliverable.slice(0, 2000),
+          owner_id: f.owner_id || null,
+          due: f.due || null,
+          status: f.status as Milestone["status"],
+          work_start: f.work_start || null,
+          active_from: f.active_from || null,
+        };
+        void run(
+          () =>
+            act.saveMilestone(
+              actor,
+              ms?.id ?? null,
+              pr.id,
+              fields,
+              pr.restricted,
+              m.projMs(pr.id).length,
+            ),
+          ms ? "Milestone saved" : "Milestone added",
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      <div className="md:col-span-2">
+        <Label htmlFor="mf-name">Milestone</Label>
+        <input
+          id="mf-name"
+          className={fieldClass}
+          value={f.name}
+          maxLength={160}
+          onChange={(e) => set({ name: e.target.value })}
+          required
+        />
+      </div>
+      <div>
+        <Label htmlFor="mf-desc">Description</Label>
+        <Textarea
+          id="mf-desc"
+          rows={2}
+          value={f.description}
+          maxLength={5000}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="mf-del">Deliverable</Label>
+        <Textarea
+          id="mf-del"
+          rows={2}
+          value={f.deliverable}
+          maxLength={2000}
+          onChange={(e) => set({ deliverable: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="mf-owner">Owner</Label>
+        <select
+          id="mf-owner"
+          className={fieldClass}
+          value={f.owner_id}
+          onChange={(e) => set({ owner_id: e.target.value })}
+        >
+          <option value="">No owner</option>
+          {m.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="mf-status">Status</Label>
+        <select
+          id="mf-status"
+          className={fieldClass}
+          value={f.status}
+          onChange={(e) => set({ status: e.target.value as Milestone["status"] })}
+        >
+          {(["not_started", "in_progress", "awaiting_approval", "complete"] as const).map((s) => (
+            <option key={s} value={s}>
+              {MS_LABEL[s]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="mf-due">Due</Label>
+        <input
+          id="mf-due"
+          type="date"
+          className={fieldClass}
+          value={f.due}
+          onChange={(e) => set({ due: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="mf-ws">Work starts (schedules its tasks)</Label>
+        <input
+          id="mf-ws"
+          type="date"
+          className={fieldClass}
+          value={f.work_start}
+          onChange={(e) => set({ work_start: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="mf-af">Active from (overrides the calculation)</Label>
+        <input
+          id="mf-af"
+          type="date"
+          className={fieldClass}
+          value={f.active_from}
+          onChange={(e) => set({ active_from: e.target.value })}
+        />
+      </div>
+      {ms?.planned_start && (
+        <p className="self-end text-xs text-muted-foreground">
+          Planned start from Project Hub: {fmtDate(ms.planned_start)}. Copy it into Work starts to
+          schedule this milestone's tasks.
+        </p>
+      )}
+      <div className="flex gap-2 md:col-span-2">
+        <Button type="submit">{ms ? "Save milestone" : "Add milestone"}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ProjectTaskForm({
+  pr,
+  milestoneId,
+  onDone,
+}: {
+  pr: Project;
+  milestoneId: string;
+  onDone: () => void;
+}) {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const [f, setF] = useState({
+    title: "",
+    description: "",
+    personId: "",
+    milestoneId,
+    priority: "normal",
+    due: "",
+  });
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  return (
+    <form
+      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!f.title.trim()) return toast.error("Give the task a title");
+        const p = m.person(f.personId);
+        void run(
+          () =>
+            act.createTask(
+              actor,
+              {
+                title: f.title.trim().slice(0, 300),
+                description: f.description.slice(0, 4000),
+                person_id: f.personId || null,
+                project_id: pr.id,
+                milestone_id: f.milestoneId || null,
+                priority: f.priority as Task["priority"],
+                due: f.due || null,
+                restricted: pr.restricted,
+                via_project: pr.restricted,
+                created_by: m.data.myPersonId,
+              },
+              p ? `Created and assigned to ${p.name}` : "Created (no owner yet)",
+            ),
+          p ? `Task added for ${firstName(p)}` : "Task added",
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      <div className="md:col-span-2">
+        <Label htmlFor={`pt-title-${milestoneId}`}>Task</Label>
+        <input
+          id={`pt-title-${milestoneId}`}
+          className={fieldClass}
+          value={f.title}
+          maxLength={300}
+          onChange={(e) => set({ title: e.target.value })}
+          required
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Label htmlFor={`pt-desc-${milestoneId}`}>Description</Label>
+        <Textarea
+          id={`pt-desc-${milestoneId}`}
+          rows={2}
+          value={f.description}
+          maxLength={4000}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label>Assign to</Label>
+        <select
+          className={fieldClass}
+          aria-label="Assign to"
+          value={f.personId}
+          onChange={(e) => set({ personId: e.target.value })}
+        >
+          <option value="">No owner yet</option>
+          {m.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label>Milestone</Label>
+        <select
+          className={fieldClass}
+          aria-label="Milestone"
+          value={f.milestoneId}
+          onChange={(e) => set({ milestoneId: e.target.value })}
+        >
+          <option value="">No milestone</option>
+          {m.projMs(pr.id).map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label>Priority</Label>
+        <select
+          className={fieldClass}
+          aria-label="Priority"
+          value={f.priority}
+          onChange={(e) => set({ priority: e.target.value })}
+        >
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {PRIORITY_LABEL[p]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label>Due</Label>
+        <input
+          type="date"
+          aria-label="Due"
+          className={fieldClass}
+          value={f.due}
+          onChange={(e) => set({ due: e.target.value })}
+        />
+      </div>
+      <div className="flex gap-2 md:col-span-2">
+        <Button type="submit">Add task</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ProjectNoteForm({ projectId }: { projectId: string }) {
+  const { actor } = useCc();
+  const run = useRun();
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="mt-2 flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const v = text.trim();
+        if (v)
+          void run(
+            () => act.addProjectNote(actor, projectId, v.slice(0, 4000)),
+            "Note added (management only)",
+          ).then((ok) => ok && setText(""));
+      }}
+    >
+      <Textarea
+        rows={1}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={4000}
+        placeholder="Add a note"
+        aria-label="Project note"
+      />
+      <Button size="sm" type="submit" disabled={!text.trim()}>
+        Add
+      </Button>
+    </form>
+  );
+}

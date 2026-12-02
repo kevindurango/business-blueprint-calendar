@@ -1,0 +1,713 @@
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { dayDiff, fmtDate, fmtTime, plural } from "@/lib/cc/dates";
+import { firstName, isOpen, late, order } from "@/lib/cc/compute";
+import * as act from "@/lib/cc/data";
+import { PRIORITIES, PRIORITY_LABEL, type Task } from "@/lib/cc/types";
+import {
+  Card,
+  Empty,
+  Kpi,
+  LOAD_BAR,
+  LOAD_CLASS,
+  Label,
+  Section,
+  StatusBar,
+  fieldClass,
+} from "./bits";
+import { useCc, useRun } from "./context";
+import { TaskList, TaskRow } from "./TaskRow";
+
+// ---------------- Team overview ----------------
+
+export function Overview() {
+  const { m, go, actor } = useCc();
+  const run = useRun();
+  const open = m.tasks.filter((t) => isOpen(t) && !m.isScheduled(t));
+  const sched = m.scheduledTasks();
+  const blocked = open.filter((t) => t.status === "blocked");
+  const overdue = open.filter((t) => late(t) && !t.needs_confirmation);
+  const toConfirm = open.filter((t) => late(t) && t.needs_confirmation);
+  const within2 = (t: Task) => {
+    const n = dayDiff(t.due);
+    return n !== null && n >= 0 && n <= 2;
+  };
+  const soon = open.filter(within2);
+  const doneWk = m.tasks.filter(
+    (t) => t.status === "done" && (dayDiff(t.completed_at) ?? -999) >= -7,
+  );
+  const attention = [
+    ...blocked,
+    ...overdue.filter((t) => t.status !== "blocked"),
+    ...toConfirm.filter((t) => t.status !== "blocked"),
+    ...soon.filter((t) => !late(t) && t.status !== "blocked"),
+  ];
+  const newTasks = m.tasks.filter(
+    (t) => t.source === "team" && (dayDiff(t.created_at) ?? -999) >= -7,
+  );
+  const withTasks = m.people
+    .filter((p) => m.tasksOf(p.id).length)
+    .sort((a, b) => m.stats(b.id).load - m.stats(a.id).load || a.name.localeCompare(b.name));
+  const noTasks = m.people.filter((p) => !m.tasksOf(p.id).length);
+  const myId = m.data.myPersonId;
+  const waiting = myId ? m.tasksOf(myId).filter((t) => isOpen(t) && t.follow_up) : [];
+  const waitingBy = new Map<string, Task[]>();
+  for (const t of waiting)
+    waitingBy.set(t.follow_up!.personId, [...(waitingBy.get(t.follow_up!.personId) ?? []), t]);
+  const nextActivation = sched.length ? m.activation(sched[0])!.date : null;
+
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {fmtDate(m.now)}
+      </p>
+      <h1 className="font-display text-2xl font-semibold tracking-tight">Team overview</h1>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Kpi label="Open tasks" value={open.length} />
+        <Kpi label="Overdue" value={overdue.length} tone="bad" />
+        {toConfirm.length > 0 && (
+          <Kpi label="Past due · needs confirmation" value={toConfirm.length} />
+        )}
+        <Kpi label="Blocked" value={blocked.length} tone="bad" />
+        <Kpi label="Due in the next 2 days" value={soon.length} />
+        <Kpi label="Done in the last 7 days" value={doneWk.length} />
+      </div>
+      {sched.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-border p-3 text-sm">
+          <span>
+            {plural(sched.length, "scheduled task")} kept out of today's workload until they're due
+            to start · next activates {fmtDate(nextActivation)}
+          </span>
+          <Button size="sm" variant="outline" onClick={() => go({ tab: "future" })}>
+            Future work →
+          </Button>
+        </div>
+      )}
+
+      <Section title="Needs your attention" count={attention.length}>
+        <TaskList
+          tasks={attention}
+          showPerson
+          empty="Nothing blocked, overdue or due in the next two days."
+        />
+      </Section>
+
+      {newTasks.length > 0 && (
+        <Section title="New from the team" count={newTasks.length}>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Tasks team members added for themselves in the last 7 days.
+          </p>
+          <TaskList tasks={newTasks} showPerson />
+        </Section>
+      )}
+
+      <Section title="Everyone">
+        <div className="mb-3 flex flex-wrap gap-3 text-xs text-muted-foreground">
+          <Legend cls="bg-slate-300" label="Not started" />
+          <Legend cls="bg-sky-500" label="In progress" />
+          <Legend cls="bg-red-500" label="Blocked" />
+          <Legend cls="bg-emerald-500" label="Done" />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {withTasks.map((p) => {
+            const s = m.stats(p.id);
+            const [label, tone] = m.loadLabel(s.load);
+            const focus = m.focusFor(p.id).items[0];
+            const next = s.all
+              .filter((t) => isOpen(t) && t.due)
+              .sort((a, b) => a.due!.localeCompare(b.due!))[0];
+            return (
+              <Card key={p.id} onClick={() => go({ tab: "people", personId: p.id })}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold">{p.name}</div>
+                    <div className="text-xs text-muted-foreground">{p.role_title}</div>
+                  </div>
+                  <span className={cn("text-xs font-semibold", LOAD_CLASS[tone])}>{label}</span>
+                </div>
+                <div className="mt-3">
+                  <StatusBar
+                    c={{
+                      done: s.all.length - s.open,
+                      in_progress: s.ip,
+                      blocked: s.bl,
+                      not_started: s.ns,
+                      total: s.all.length,
+                    }}
+                  />
+                </div>
+                <div className="mt-2 text-xs text-muted-foreground">
+                  {s.open} open · {s.ns} not started · {s.ip} in progress · {s.bl} blocked ·{" "}
+                  {s.all.length - s.open} done
+                  {s.overdue.length > 0 && (
+                    <span className="font-semibold text-red-600">
+                      {" "}
+                      · {s.overdue.length} overdue
+                    </span>
+                  )}
+                </div>
+                {focus && (
+                  <div className="mt-2 text-xs">
+                    <span className="text-muted-foreground">Top focus:</span> {focus.title}
+                  </div>
+                )}
+                {next && (
+                  <div className="mt-1 text-xs">
+                    <span className="text-muted-foreground">Next due:</span> {m.dueText(next)}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+        {noTasks.length > 0 && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            No tasks recorded yet ({noTasks.length}):{" "}
+            {noTasks.map((p, i) => (
+              <span key={p.id}>
+                <button
+                  type="button"
+                  className="underline underline-offset-2"
+                  onClick={() => go({ tab: "people", personId: p.id })}
+                >
+                  {p.name}
+                </button>
+                {i < noTasks.length - 1 ? ", " : ""}
+              </span>
+            ))}
+            . Their work isn't captured here yet, so this doesn't mean they have capacity.
+          </p>
+        )}
+      </Section>
+
+      {waitingBy.size > 0 && (
+        <Section title="You're waiting on">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[...waitingBy].map(([pid, ts]) => (
+              <Card key={pid}>
+                <div className="font-semibold">{m.person(pid)?.name ?? "Someone"}</div>
+                <ul className="mt-1 list-disc pl-5 text-sm">
+                  {ts.map((t) => (
+                    <li key={t.id}>
+                      {t.title} ({t.follow_up!.kind === "decision" ? "decision" : "action"})
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {m.data.removed.length > 0 && (
+        <details className="mt-8">
+          <summary className="cursor-pointer font-display text-lg font-semibold">
+            Removed tasks ({m.data.removed.filter((t) => !t.restricted || actor.isAdmin).length})
+          </summary>
+          <ul className="mt-3 divide-y divide-border rounded-2xl border border-border bg-card">
+            {m.data.removed.map((t) => (
+              <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                <div>
+                  <div>{t.title}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {m.person(t.person_id)?.name ?? "Unassigned"} · removed by{" "}
+                    {t.removed_by || "someone"} · {fmtTime(t.removed_at)}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void run(() => act.restoreTask(actor, t), `Restored: ${t.title.slice(0, 60)}`)
+                  }
+                >
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const Legend = ({ cls, label }: { cls: string; label: string }) => (
+  <span className="flex items-center gap-1">
+    <span className={cn("h-2 w-2 rounded-full", cls)} />
+    {label}
+  </span>
+);
+
+// ---------------- People ----------------
+
+export function PeopleView() {
+  const { m, nav, go } = useCc();
+  const def = m.people.find((p) => m.tasksOf(p.id).length) ?? m.people[0];
+  const p = m.person(nav.personId) ?? def;
+  if (!p) return <Empty>No one is on the team list yet. Add people under Team list.</Empty>;
+  const s = m.stats(p.id);
+  const byStatus = (st: Task["status"]) => s.all.filter((t) => t.status === st).sort(order);
+  const done14 = s.all
+    .filter((t) => t.status === "done" && (dayDiff(t.completed_at) ?? -999) >= -14)
+    .sort(order);
+  const mss = m.milestonesOf(p.id);
+  const leads = m.projects.filter((pr) => pr.lead_id === p.id);
+  const focus = m.focusFor(p.id);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
+      <nav aria-label="People">
+        <select
+          className={cn(fieldClass, "lg:hidden")}
+          value={p.id}
+          onChange={(e) => go({ personId: e.target.value })}
+          aria-label="Person"
+        >
+          {m.people.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name} ({m.stats(x.id).open} open)
+            </option>
+          ))}
+        </select>
+        <ul className="hidden max-h-[75vh] space-y-1 overflow-auto lg:block">
+          {m.people.map((x) => {
+            const xs = m.stats(x.id);
+            const [, tone] = m.loadLabel(xs.load);
+            return (
+              <li key={x.id}>
+                <button
+                  type="button"
+                  onClick={() => go({ personId: x.id })}
+                  className={cn(
+                    "w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-muted",
+                    x.id === p.id && "bg-muted",
+                  )}
+                >
+                  <div className="flex justify-between gap-2">
+                    <span className="font-medium">{x.name}</span>
+                    <span className={cn("text-xs font-semibold", LOAD_CLASS[tone])}>{xs.open}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {xs.open
+                      ? `${xs.open} open · ${xs.bl} blocked · ${xs.overdue.length} overdue`
+                      : "No open tasks"}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {p.role_title}
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-display text-2xl font-semibold tracking-tight">{p.name}</h1>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => go({ mode: "team", previewId: p.id, teamTab: "mine" })}
+          >
+            See {firstName(p)}'s worklist as they see it →
+          </Button>
+        </div>
+        <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          <Kpi label="open" value={s.open} />
+          <Kpi label="not started" value={s.ns} />
+          <Kpi label="in progress" value={s.ip} />
+          <Kpi label="blocked" value={s.bl} tone="bad" />
+          <Kpi label="done (14 days)" value={s.done14} />
+          {s.overdue.length > 0 && <Kpi label="overdue" value={s.overdue.length} tone="bad" />}
+          <Kpi label="due in 7 days" value={s.week.length} />
+        </div>
+        <Section title="Today's focus">
+          {focus.items.length ? (
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              {focus.items.map((t) => (
+                <li key={t.id}>{t.title}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted-foreground">Nothing to focus on.</p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {focus.chosen && Array.isArray(focus.chosen.ids)
+              ? `Set by ${focus.chosen.by_label} at ${fmtTime(focus.chosen.at)}`
+              : `Suggested from priority, due dates and status. Not yet confirmed by ${firstName(p)}.`}
+          </p>
+        </Section>
+        {byStatus("blocked").length > 0 && (
+          <Section title="Blocked" count={byStatus("blocked").length}>
+            <TaskList tasks={byStatus("blocked")} />
+          </Section>
+        )}
+        <Section title="In progress" count={byStatus("in_progress").length}>
+          <TaskList tasks={byStatus("in_progress")} />
+        </Section>
+        <Section title="Not started" count={byStatus("not_started").length}>
+          <TaskList tasks={byStatus("not_started")} />
+        </Section>
+        <Section title="Done in the last 14 days" count={done14.length}>
+          <TaskList tasks={done14} />
+        </Section>
+        <Section title="Milestones" count={mss.length}>
+          {mss.length ? (
+            <ul className="space-y-2">
+              {mss.map((ms) => (
+                <li key={ms.id} className="rounded-xl border border-border bg-card p-3 text-sm">
+                  <span className="font-medium">{ms.name}</span> · {m.project(ms.project_id)?.name}
+                  {ms.due && ` · due ${fmtDate(ms.due)}`}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>
+              No milestones yet. Add one for a bigger piece of work, then link tasks to it.
+            </Empty>
+          )}
+        </Section>
+        <Section title="Projects they lead" count={leads.length}>
+          {leads.length ? (
+            <ul className="space-y-1 text-sm">
+              {leads.map((pr) => (
+                <li key={pr.id}>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() => go({ tab: "projects", projectId: pr.id })}
+                  >
+                    {pr.name}
+                  </button>
+                  {pr.goal && ` · ${pr.goal}`}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Not leading a project yet. Tasks without a project show as "day-to-day".</Empty>
+          )}
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Future work ----------------
+
+export function FutureWork() {
+  const { m } = useCc();
+  const list = m.scheduledTasks();
+  const groups = new Map<string, Task[]>();
+  for (const t of list) {
+    const d = m.activation(t)!.date;
+    groups.set(d, [...(groups.get(d) ?? []), t]);
+  }
+  return (
+    <div>
+      <h1 className="font-display text-2xl font-semibold tracking-tight">Future work</h1>
+      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+        Tasks that aren't active yet. They join people's worklists on their active-from date: the
+        milestone's work start minus the project's activation lead (7 days unless set), or a date
+        set on the task. Overdue, blocked, decision and due-within-7-days work is never held back.
+        Only admins can see this tab.
+      </p>
+      {!list.length ? (
+        <div className="mt-4">
+          <Empty>
+            No scheduled work. Set Work starts or Active from on a milestone (Projects → milestone →
+            Edit) to schedule its tasks.
+          </Empty>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  {["Activates", "In", "Project", "Milestone", "Task", "Owner", "Original due"].map(
+                    (h) => (
+                      <th key={h} className="px-3 py-2 font-medium">
+                        {h}
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {list.map((t) => {
+                  const a = m.activation(t)!;
+                  return (
+                    <tr
+                      key={t.id}
+                      className="cursor-pointer hover:bg-muted/50"
+                      onClick={() =>
+                        document
+                          .getElementById(`task-${t.id}`)
+                          ?.scrollIntoView({ behavior: "smooth", block: "center" })
+                      }
+                    >
+                      <td className="px-3 py-2">{fmtDate(a.date)}</td>
+                      <td className="px-3 py-2">{plural(dayDiff(a.date) ?? 0, "day")}</td>
+                      <td className="px-3 py-2">{m.project(t.project_id)?.name ?? "Day-to-day"}</td>
+                      <td className="px-3 py-2">{m.milestone(t.milestone_id)?.name ?? "—"}</td>
+                      <td className="px-3 py-2 font-medium">{t.title}</td>
+                      <td className="px-3 py-2">{m.person(t.person_id)?.name ?? "Unassigned"}</td>
+                      <td className="px-3 py-2">{t.due ? fmtDate(t.due) : "No due date"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {[...groups].map(([d, ts]) => (
+            <Section key={d} title={`Activates ${fmtDate(d)}`} count={ts.length}>
+              <p className="-mt-2 mb-2 text-xs text-muted-foreground">
+                in {plural(dayDiff(d) ?? 0, "day")}
+              </p>
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                {ts.map((t) => (
+                  <TaskRow key={t.id} t={t} showPerson />
+                ))}
+              </ul>
+            </Section>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Workload & delegate ----------------
+
+export function Workload() {
+  const { m, go } = useCc();
+  const rows = [...m.people].sort(
+    (a, b) => m.stats(b.id).load - m.stats(a.id).load || a.name.localeCompare(b.name),
+  );
+  const max = m.maxLoad();
+  const fewest = m.people.filter((p) => {
+    const s = m.stats(p.id);
+    return s.open > 0 && s.load < 4;
+  });
+  return (
+    <div>
+      <h1 className="font-display text-2xl font-semibold tracking-tight">Workload & delegate</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Task load = open tasks weighted by priority (critical 3, high 2, normal 1, low ½), plus 1
+        for each overdue task.
+      </p>
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr>
+              {[
+                "Person",
+                "Load",
+                "Open",
+                "Critical/high",
+                "Overdue",
+                "Blocked",
+                "Due in 7 days",
+                "Top focus",
+              ].map((h) => (
+                <th key={h} className="px-3 py-2 font-medium">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map((p) => {
+              const s = m.stats(p.id);
+              const [label, tone] = m.loadLabel(s.load);
+              return (
+                <tr
+                  key={p.id}
+                  className="cursor-pointer hover:bg-muted/50"
+                  onClick={() => go({ tab: "people", personId: p.id })}
+                >
+                  <td className="px-3 py-2">
+                    <div className="font-medium">{p.name}</div>
+                    <div className="text-xs text-muted-foreground">{p.role_title}</div>
+                  </td>
+                  <td className="min-w-[150px] px-3 py-2">
+                    <div className="h-2 rounded-full bg-muted">
+                      <div
+                        className={cn("h-2 rounded-full", LOAD_BAR[tone])}
+                        style={{ width: `${Math.min(100, (s.load / max) * 100)}%` }}
+                      />
+                    </div>
+                    <div className={cn("mt-1 text-xs font-semibold", LOAD_CLASS[tone])}>
+                      {label}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 tabular-nums">{s.open}</td>
+                  <td className="px-3 py-2 tabular-nums">{s.hi.length || ""}</td>
+                  <td className="px-3 py-2 tabular-nums text-red-600">{s.overdue.length || ""}</td>
+                  <td className="px-3 py-2 tabular-nums">{s.bl || ""}</td>
+                  <td className="px-3 py-2 tabular-nums">{s.week.length || ""}</td>
+                  <td className="px-3 py-2 text-xs">{m.focusFor(p.id).items[0]?.title ?? ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {fewest.length > 0 && (
+        <p className="mt-3 text-sm">
+          Fewest open tasks right now: {fewest.map((p) => p.name).join(", ")}
+        </p>
+      )}
+      <Section title="Delegate a new task">
+        <DelegateForm />
+      </Section>
+    </div>
+  );
+}
+
+function DelegateForm() {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const blank = {
+    title: "",
+    description: "",
+    personId: "",
+    priority: "normal",
+    due: "",
+    projectId: "",
+  };
+  const [f, setF] = useState(blank);
+  const helper = useMemo(() => {
+    const p = m.person(f.personId);
+    if (!p) return "";
+    const s = m.stats(p.id);
+    const focus = m
+      .focusFor(p.id)
+      .items.slice(0, 3)
+      .map((t) => t.title)
+      .join("; ");
+    return `${p.name} has ${s.open} open (${s.hi.length} critical/high, ${s.overdue.length} overdue, ${s.bl} blocked) · ${m.loadLabel(s.load)[0]}.${focus ? ` Current focus: ${focus}.` : ""}`;
+  }, [f.personId, m]);
+  return (
+    <form
+      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!f.title.trim()) return toast.error("Give the task a title");
+        if (!f.personId) return toast.error("Choose who it's for");
+        const pr = m.project(f.projectId);
+        const p = m.person(f.personId)!;
+        void run(
+          () =>
+            act.createTask(
+              actor,
+              {
+                title: f.title.trim().slice(0, 300),
+                description: f.description.slice(0, 4000),
+                person_id: f.personId,
+                priority: f.priority as Task["priority"],
+                due: f.due || null,
+                project_id: pr?.id ?? null,
+                restricted: !!pr?.restricted,
+                via_project: !!pr?.restricted,
+                created_by: m.data.myPersonId,
+              },
+              `Created and assigned to ${p.name}`,
+            ),
+          `Assigned to ${p.name}`,
+        ).then((ok) => ok && setF(blank));
+      }}
+    >
+      <div className="md:col-span-2">
+        <Label htmlFor="dg-title">Task</Label>
+        <input
+          id="dg-title"
+          className={fieldClass}
+          value={f.title}
+          maxLength={300}
+          onChange={(e) => setF({ ...f, title: e.target.value })}
+          required
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Label htmlFor="dg-desc">Description</Label>
+        <Textarea
+          id="dg-desc"
+          value={f.description}
+          maxLength={4000}
+          rows={2}
+          onChange={(e) => setF({ ...f, description: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="dg-who">Assign to</Label>
+        <select
+          id="dg-who"
+          className={fieldClass}
+          value={f.personId}
+          onChange={(e) => setF({ ...f, personId: e.target.value })}
+          required
+        >
+          <option value="">Choose…</option>
+          {m.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="dg-prio">Priority</Label>
+        <select
+          id="dg-prio"
+          className={fieldClass}
+          value={f.priority}
+          onChange={(e) => setF({ ...f, priority: e.target.value })}
+        >
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {PRIORITY_LABEL[p]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="dg-due">Due</Label>
+        <input
+          id="dg-due"
+          type="date"
+          className={fieldClass}
+          value={f.due}
+          onChange={(e) => setF({ ...f, due: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="dg-proj">Project</Label>
+        <select
+          id="dg-proj"
+          className={fieldClass}
+          value={f.projectId}
+          onChange={(e) => setF({ ...f, projectId: e.target.value })}
+        >
+          <option value="">No project (day-to-day)</option>
+          {m.projects
+            .filter((p) => p.status !== "completed" && p.status !== "cancelled")
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.restricted ? " (restricted)" : ""}
+              </option>
+            ))}
+        </select>
+      </div>
+      {helper && <p className="text-sm text-muted-foreground md:col-span-2">{helper}</p>}
+      <div className="md:col-span-2">
+        <Button type="submit">Assign task</Button>
+      </div>
+    </form>
+  );
+}

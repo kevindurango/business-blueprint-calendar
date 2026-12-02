@@ -32,7 +32,7 @@ function AuthPage() {
   const finishSignIn = () => {
     const destination = sessionStorage.getItem("leave-review-return");
     sessionStorage.removeItem("leave-review-return");
-    if (destination?.startsWith("/leave-review?") && !destination.startsWith("//")) window.location.assign(destination);
+    if ((destination?.startsWith("/leave-review?") || destination === "/command") && !destination.startsWith("//")) window.location.assign(destination);
     else void navigate({ to: "/", replace: true });
   };
   const [mode, setMode] = useState<"signin" | "signup">("signin");

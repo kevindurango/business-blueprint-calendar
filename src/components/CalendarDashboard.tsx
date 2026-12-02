@@ -664,6 +664,11 @@ export function CalendarDashboard() {
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {user && (
+            <Button asChild variant="outline" size="sm" className="rounded-full">
+              <Link to="/command">Command Centre</Link>
+            </Button>
+          )}
           {user ? (
             <Button
               variant="outline"

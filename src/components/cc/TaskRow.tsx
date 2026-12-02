@@ -1,0 +1,653 @@
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { dayDiff, fmtDate, fmtTime } from "@/lib/cc/dates";
+import { firstName, isOpen } from "@/lib/cc/compute";
+import * as act from "@/lib/cc/data";
+import {
+  PRIORITIES,
+  PRIORITY_LABEL,
+  STATUSES,
+  STATUS_LABEL,
+  type Task,
+  type TaskStatus,
+} from "@/lib/cc/types";
+import { DuePill, Pill, PriorityPill, StatusPill, fieldClass } from "./bits";
+import { useCc, useRun } from "./context";
+
+export function TaskList({
+  tasks,
+  showPerson = false,
+  empty = "None.",
+}: {
+  tasks: Task[];
+  showPerson?: boolean;
+  empty?: string;
+}) {
+  if (!tasks.length) return <p className="py-2 text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+      {tasks.map((t) => (
+        <TaskRow key={t.id} t={t} showPerson={showPerson} />
+      ))}
+    </ul>
+  );
+}
+
+export function TaskRow({
+  t,
+  showPerson = false,
+  defaultOpen = false,
+}: {
+  t: Task;
+  showPerson?: boolean;
+  defaultOpen?: boolean;
+}) {
+  const { m, actor, nav } = useCc();
+  const run = useRun();
+  const [open, setOpen] = useState(defaultOpen);
+  const adminMode = actor.isAdmin && nav.mode === "admin";
+  const person = m.person(t.person_id);
+  const scheduled = adminMode && m.isScheduled(t) ? m.activation(t) : null;
+
+  return (
+    <li id={`task-${t.id}`} className="bg-card">
+      <div className="flex items-start gap-3 px-4 py-3">
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+        >
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            <StatusPill status={t.status} />
+            <PriorityPill t={t} />
+            <DuePill t={t} text={m.dueText(t)} />
+            {adminMode && t.restricted && (
+              <Pill className="bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200">
+                Management only
+              </Pill>
+            )}
+            {t.source === "team" && (
+              <Pill className="bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200">
+                Added by {firstName(m.person(t.created_by)) || "the team"}
+              </Pill>
+            )}
+            {scheduled && (
+              <Pill className="border border-dashed border-border text-muted-foreground">
+                Scheduled · active from {fmtDate(scheduled.date)}
+              </Pill>
+            )}
+          </div>
+          <div
+            className={cn(
+              "font-medium leading-snug",
+              t.status === "done" && "text-muted-foreground line-through",
+            )}
+          >
+            {t.title}
+          </div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            {showPerson && <>{person?.name ?? "Unassigned"} · </>}
+            {m.where(t)}
+            {t.status === "blocked" && t.blocked_reason && <> · Blocked: {t.blocked_reason}</>}
+            {t.status === "done" && t.completed_by && <> · Marked done by {t.completed_by}</>}
+          </div>
+        </button>
+        {adminMode && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            onClick={() =>
+              void run(() => act.removeTask(actor, t), `Removed: ${t.title.slice(0, 60)}`)
+            }
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+      {open && <TaskBody t={t} />}
+    </li>
+  );
+}
+
+function TaskBody({ t }: { t: Task }) {
+  const { m, actor, nav } = useCc();
+  const run = useRun();
+  const adminMode = actor.isAdmin && nav.mode === "admin";
+  const me = m.data.myPersonId;
+  const person = m.person(t.person_id);
+  const project = m.project(t.project_id);
+  const ms = m.milestone(t.milestone_id);
+  const canUpdate = actor.isAdmin || (t.person_id === me && !t.restricted);
+  const ownTask = !actor.isAdmin && t.source === "team" && t.created_by === me;
+  const canEditText =
+    adminMode ||
+    ownTask ||
+    (actor.isAdmin && t.source === "team" && t.created_by === nav.previewId);
+  const isWorkflow = t.original_due !== null;
+  const [blocking, setBlocking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const notes = m.data.notes
+    .filter((n) => n.task_id === t.id && (adminMode || !n.internal))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const history = m.data.activity
+    .filter((a) => a.task_id === t.id && (adminMode || !a.internal))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const forName = actor.onBehalfOf ? firstName(m.person(actor.onBehalfOf)) : undefined;
+
+  const changeStatus = (s: TaskStatus, reason = "") => {
+    if (s === t.status && s !== "blocked") return;
+    if (s === "blocked" && !reason) return setBlocking(true);
+    const onBehalf = actor.isAdmin && t.person_id && t.person_id !== me ? firstName(person) : null;
+    void run(
+      () => act.setStatus(t.id, s, reason),
+      s === "done"
+        ? onBehalf
+          ? `Done, recorded as ${actor.byLabel} for ${onBehalf}`
+          : "Done. Nice work."
+        : `Saved: ${STATUS_LABEL[s]}`,
+    ).then((ok) => ok && setBlocking(false));
+  };
+
+  const activation = m.activation(t);
+  const activeText = !activation
+    ? "Active now (no activation date)"
+    : m.isScheduled(t)
+      ? `${fmtDate(activation.date)} · Scheduled · in ${dayDiff(activation.date)} days`
+      : activation.date > m.now && m.mustShow(t)
+        ? "Showing early (overdue, blocked, decision or due within 7 days)"
+        : `Active since ${fmtDate(activation.date)}`;
+
+  const msCount = ms ? m.counts(m.msTasks(ms.id)) : null;
+
+  return (
+    <div className="border-t border-border bg-surface/60 px-4 py-4 text-sm">
+      {editing ? (
+        <EditText t={t} onDone={() => setEditing(false)} />
+      ) : (
+        <p className="whitespace-pre-wrap text-muted-foreground">
+          {t.description || "No description yet."}
+        </p>
+      )}
+
+      <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-muted-foreground">Assigned to</dt>
+        <dd>{person?.name ?? "Unassigned"}</dd>
+        <dt className="text-muted-foreground">Project</dt>
+        <dd>
+          {project
+            ? `${project.name}${project.goal ? ` · ${project.goal}` : ""}`
+            : "No project yet · day-to-day"}
+        </dd>
+        {project && (
+          <>
+            <dt className="text-muted-foreground">Project lead</dt>
+            <dd>{m.person(project.lead_id)?.name ?? "No lead"}</dd>
+          </>
+        )}
+        {ms && msCount && (
+          <>
+            <dt className="text-muted-foreground">Milestone</dt>
+            <dd>
+              {ms.name}
+              {ms.due && ` · due ${fmtDate(ms.due)}`} · {msCount.done} of {msCount.total} tasks done
+            </dd>
+          </>
+        )}
+        {isWorkflow ? (
+          <>
+            <dt className="text-muted-foreground">Original due</dt>
+            <dd>
+              {t.original_due ? fmtDate(t.original_due) : "Date to confirm"}
+              {t.rule && ` · ${t.rule}`}
+            </dd>
+            {t.revised_due && (
+              <>
+                <dt className="text-muted-foreground">Revised target</dt>
+                <dd>
+                  {fmtDate(t.revised_due)}
+                  {t.revised_by && ` · agreed by ${t.revised_by}`}
+                </dd>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <dt className="text-muted-foreground">Due</dt>
+            <dd>{t.due ? fmtDate(t.due) : "No due date"}</dd>
+          </>
+        )}
+        {t.source_label && (
+          <>
+            <dt className="text-muted-foreground">Source</dt>
+            <dd>
+              {t.source_label}
+              {t.owner_role && ` · owner in source: ${t.owner_role}`}
+              {t.source_flag && ` ⚠ ${t.source_flag}`}
+            </dd>
+          </>
+        )}
+        {adminMode && (
+          <>
+            <dt className="text-muted-foreground">Active from</dt>
+            <dd>
+              {activeText}
+              {activation && ` (${activation.src})`}
+            </dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">Priority</dt>
+        <dd>{PRIORITY_LABEL[t.priority]}</dd>
+        {t.follow_up && (
+          <>
+            <dt className="text-muted-foreground">Waiting on</dt>
+            <dd>
+              {m.person(t.follow_up.personId)?.name ?? "Someone"} (
+              {t.follow_up.kind === "decision" ? "decision needed" : "action needed"})
+            </dd>
+          </>
+        )}
+      </dl>
+
+      {canUpdate ? (
+        <div className="mt-4 rounded-xl border border-border bg-card p-3">
+          {actor.isAdmin && t.person_id && t.person_id !== me && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              Update for {firstName(person)} (recorded as {actor.byLabel})
+            </p>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            {STATUSES.map((s) => (
+              <Button
+                key={s}
+                size="sm"
+                variant={t.status === s ? "default" : "outline"}
+                onClick={() => changeStatus(s)}
+              >
+                {STATUS_LABEL[s]}
+              </Button>
+            ))}
+          </div>
+          {blocking && (
+            <form
+              className="mt-2 flex gap-2"
+              onSubmit={(e: FormEvent<HTMLFormElement>) => {
+                e.preventDefault();
+                const reason = String(new FormData(e.currentTarget).get("reason") ?? "").trim();
+                if (reason) changeStatus("blocked", reason);
+              }}
+            >
+              <input
+                name="reason"
+                required
+                maxLength={1000}
+                placeholder="What's blocking it?"
+                className={fieldClass}
+                autoFocus
+              />
+              <Button size="sm" type="submit">
+                Save
+              </Button>
+            </form>
+          )}
+          {t.needs_confirmation && isOpen(t) && (dayDiff(t.due) ?? 0) < 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+              The original date has passed: done already, or still to do?
+              {adminMode && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void run(() =>
+                      act.updateTask(
+                        actor,
+                        t.id,
+                        { needs_confirmation: false },
+                        "Confirmed not done: now overdue against the original date",
+                      ),
+                    )
+                  }
+                >
+                  Confirm: not done yet (overdue)
+                </Button>
+              )}
+            </div>
+          )}
+          {adminMode && (
+            <AdminFields t={t} isWorkflow={isWorkflow} onEdit={() => setEditing(true)} />
+          )}
+          {!adminMode && canEditText && !editing && (
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                Edit title and description
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void run(() => act.removeTask(actor, t), `Removed: ${t.title.slice(0, 60)}`)
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="mt-4 text-xs text-muted-foreground">
+          Only {person?.name ?? "the assignee"} or an admin can update this task.
+        </p>
+      )}
+
+      <div className="mt-4">
+        <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Notes and progress
+        </h4>
+        {notes.length ? (
+          <ul className="space-y-2">
+            {notes.map((n) => (
+              <li
+                key={n.id}
+                className={cn(
+                  "rounded-lg border border-border p-2",
+                  n.internal && "border-violet-300 bg-violet-50 dark:bg-violet-950/30",
+                )}
+              >
+                <p className="whitespace-pre-wrap">{n.text}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {n.by_label}
+                  {n.on_behalf_of && ` for ${firstName(m.person(n.on_behalf_of))}`} ·{" "}
+                  {fmtTime(n.at)}
+                  {n.internal && " · internal, Admin only"}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">No notes yet.</p>
+        )}
+        {canUpdate && <NoteForm t={t} adminMode={adminMode} forName={forName} />}
+      </div>
+
+      {history.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Activity ({history.length})
+          </summary>
+          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+            {history.map((h) => (
+              <li key={h.id}>
+                {fmtTime(h.at)} · {h.by_label}
+                {h.on_behalf_of && ` for ${firstName(m.person(h.on_behalf_of))}`}: {h.text}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function NoteForm({ t, adminMode, forName }: { t: Task; adminMode: boolean; forName?: string }) {
+  const { actor } = useCc();
+  const run = useRun();
+  const [text, setText] = useState("");
+  const [internal, setInternal] = useState(false);
+  return (
+    <form
+      className="mt-2 space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const v = text.trim();
+        if (!v) return;
+        void run(
+          () => act.addNote(actor, t.id, v.slice(0, 4000), internal),
+          internal
+            ? "Internal note added (Admin only)"
+            : forName
+              ? `Note added for ${forName}`
+              : "Note added",
+        ).then((ok) => ok && setText(""));
+      }}
+    >
+      <Textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={4000}
+        rows={2}
+        placeholder="Add a progress note"
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" type="submit" disabled={!text.trim()}>
+          Add note
+        </Button>
+        {adminMode && (
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={internal}
+              onChange={(e) => setInternal(e.target.checked)}
+            />{" "}
+            Internal (Admin only, hidden from the team view)
+          </label>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function EditText({ t, onDone }: { t: Task; onDone: () => void }) {
+  const { actor } = useCc();
+  const run = useRun();
+  const [title, setTitle] = useState(t.title);
+  const [description, setDescription] = useState(t.description);
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!title.trim()) return toast.error("Give the task a title");
+        void run(
+          () => act.editTaskText(actor, t, title.trim().slice(0, 300), description.slice(0, 4000)),
+          "Saved",
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      <input
+        className={fieldClass}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={300}
+        required
+        aria-label="Title"
+      />
+      <Textarea
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        maxLength={4000}
+        rows={3}
+        aria-label="Description"
+      />
+      <div className="flex gap-2">
+        <Button size="sm" type="submit">
+          Save
+        </Button>
+        <Button size="sm" type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function AdminFields({
+  t,
+  isWorkflow,
+  onEdit,
+}: {
+  t: Task;
+  isWorkflow: boolean;
+  onEdit: () => void;
+}) {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const msActive = m.msActiveFrom(m.milestone(t.milestone_id));
+  const id = (s: string) => `${s}-${t.id}`;
+  return (
+    <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {isWorkflow ? (
+        <div>
+          <label htmlFor={id("rev")} className="mb-1 block text-xs text-muted-foreground">
+            Revised target (original stays)
+          </label>
+          <input
+            id={id("rev")}
+            type="date"
+            className={fieldClass}
+            defaultValue={t.revised_due ?? ""}
+            onBlur={(e) => {
+              const v = e.target.value || null;
+              if (v === t.revised_due) return;
+              void run(() =>
+                act.updateTask(
+                  actor,
+                  t.id,
+                  { revised_due: v, revised_by: v ? actor.byLabel : null },
+                  v
+                    ? `Revised target set to ${fmtDate(v)} (original due ${t.original_due ? fmtDate(t.original_due) : "none"} kept)`
+                    : "Revised target removed",
+                ),
+              );
+            }}
+          />
+        </div>
+      ) : (
+        <div>
+          <label htmlFor={id("due")} className="mb-1 block text-xs text-muted-foreground">
+            Due date
+          </label>
+          <input
+            id={id("due")}
+            type="date"
+            className={fieldClass}
+            defaultValue={t.due ?? ""}
+            onBlur={(e) => {
+              const v = e.target.value || null;
+              if (v === t.due) return;
+              void run(() =>
+                act.updateTask(
+                  actor,
+                  t.id,
+                  { due: v },
+                  v ? `Due date changed to ${fmtDate(v)}` : "Due date removed",
+                ),
+              );
+            }}
+          />
+        </div>
+      )}
+      <div>
+        <label htmlFor={id("prio")} className="mb-1 block text-xs text-muted-foreground">
+          Priority
+        </label>
+        <select
+          id={id("prio")}
+          className={fieldClass}
+          value={t.priority}
+          onChange={(e) =>
+            void run(() =>
+              act.updateTask(
+                actor,
+                t.id,
+                { priority: e.target.value as Task["priority"] },
+                `Priority changed to ${PRIORITY_LABEL[e.target.value as Task["priority"]]}`,
+              ),
+            )
+          }
+        >
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {PRIORITY_LABEL[p]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor={id("who")} className="mb-1 block text-xs text-muted-foreground">
+          Reassign to
+        </label>
+        <select
+          id={id("who")}
+          className={fieldClass}
+          value={t.person_id ?? ""}
+          onChange={(e) => {
+            const to = e.target.value || null;
+            if (to === t.person_id) return;
+            const from = m.person(t.person_id)?.name ?? "Unassigned";
+            const toName = m.person(to)?.name ?? "Unassigned";
+            void run(
+              () =>
+                act.updateTask(
+                  actor,
+                  t.id,
+                  { person_id: to },
+                  `Reassigned from ${from} to ${toName}`,
+                ),
+              `Reassigned to ${toName}`,
+            );
+          }}
+        >
+          <option value="">Unassigned</option>
+          {m.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} · {m.stats(p.id).open} open
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor={id("af")} className="mb-1 block text-xs text-muted-foreground">
+          Active from (this task only)
+        </label>
+        <input
+          id={id("af")}
+          type="date"
+          className={fieldClass}
+          defaultValue={t.active_from ?? ""}
+          onBlur={(e) => {
+            const v = e.target.value || null;
+            if (v === t.active_from) return;
+            void run(
+              () =>
+                act.updateTask(
+                  actor,
+                  t.id,
+                  { active_from: v },
+                  v
+                    ? `Active from set to ${fmtDate(v)}`
+                    : "Task's own active-from date removed (follows the milestone)",
+                ),
+              v
+                ? v > m.now
+                  ? `Scheduled: shows in the workload from ${fmtDate(v)}`
+                  : "Active now"
+                : "Follows the milestone again",
+            );
+          }}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Leave blank to follow the milestone{msActive ? ` (${fmtDate(msActive.date)})` : ""}.
+        </p>
+      </div>
+      <div className="sm:col-span-2 lg:col-span-4">
+        <Button size="sm" variant="outline" onClick={onEdit}>
+          Edit title and description
+        </Button>
+      </div>
+    </div>
+  );
+}

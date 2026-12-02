@@ -1,0 +1,598 @@
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { dayDiff, fmtDate, fmtTime, isMonday, plural } from "@/lib/cc/dates";
+import { firstName, isOpen, late, order } from "@/lib/cc/compute";
+import * as act from "@/lib/cc/data";
+import { PRIORITIES, PRIORITY_LABEL, type Person, type Task } from "@/lib/cc/types";
+import { Card, Empty, Label, Section, StatusPill, fieldClass } from "./bits";
+import { useCc, useRun } from "./context";
+import { TaskList } from "./TaskRow";
+
+export function TeamView() {
+  const { m, nav, go, actor } = useCc();
+  const pid = actor.isAdmin ? (nav.previewId ?? m.data.myPersonId) : m.data.myPersonId;
+  const p = m.person(pid);
+
+  return (
+    <div>
+      {actor.isAdmin && (
+        <Card className="mb-4">
+          <Label htmlFor="preview-as">Preview the worklist as</Label>
+          <select
+            id="preview-as"
+            className={cn(fieldClass, "max-w-sm")}
+            value={pid ?? ""}
+            onChange={(e) => go({ previewId: e.target.value || null })}
+          >
+            <option value="">Choose a person…</option>
+            {m.people.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </Card>
+      )}
+      {!p ? (
+        <Empty>
+          {actor.isAdmin
+            ? "Pick a person to preview their worklist."
+            : "Your name isn't on the team list here. Ask an admin."}
+        </Empty>
+      ) : (
+        <PersonWork p={p} />
+      )}
+    </div>
+  );
+}
+
+function PersonWork({ p }: { p: Person }) {
+  const { m, nav, go } = useCc();
+  const s = m.stats(p.id);
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {fmtDate(m.now)}
+      </p>
+      <h1 className="font-display text-2xl font-semibold tracking-tight">Hi {firstName(p)}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {s.open
+          ? `${plural(s.open, "open task")}, ${s.overdue.length} overdue, ${s.bl} blocked.`
+          : "You have no open tasks."}
+      </p>
+      <div className="mt-4 flex gap-1 rounded-full border border-border bg-surface p-1 w-fit">
+        <Button
+          size="sm"
+          className="rounded-full"
+          variant={nav.teamTab === "mine" ? "default" : "ghost"}
+          onClick={() => go({ teamTab: "mine" })}
+        >
+          My work
+        </Button>
+        <Button
+          size="sm"
+          className="rounded-full"
+          variant={nav.teamTab === "team" ? "default" : "ghost"}
+          onClick={() => go({ teamTab: "team" })}
+        >
+          Team work
+        </Button>
+      </div>
+      {nav.teamTab === "team" ? <TeamWork me={p.id} /> : <MyWork p={p} />}
+    </div>
+  );
+}
+
+function MyWork({ p }: { p: Person }) {
+  const { m } = useCc();
+  const [adding, setAdding] = useState(false);
+  const all = m.tasksOf(p.id);
+  const groups: [string, Task[]][] = [
+    ["Blocked", all.filter((t) => t.status === "blocked")],
+    ["In progress", all.filter((t) => t.status === "in_progress")],
+    ["To do", all.filter((t) => t.status === "not_started")],
+    [
+      "Done recently",
+      all.filter((t) => t.status === "done" && (dayDiff(t.completed_at) ?? -999) >= -14),
+    ],
+  ];
+  const mss = m.milestonesOf(p.id);
+  return (
+    <div>
+      <CheckIn p={p} />
+      <FocusCard p={p} />
+      <Section
+        title="Add a task"
+        action={
+          !adding && (
+            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+              + Add a task
+            </Button>
+          )
+        }
+      >
+        {adding ? (
+          <NewTaskForm p={p} onDone={() => setAdding(false)} />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Add something you're working on that isn't listed yet.
+          </p>
+        )}
+      </Section>
+      {mss.length > 0 && (
+        <Section title="My milestones" count={mss.length}>
+          <ul className="space-y-2">
+            {mss.map((x) => (
+              <li key={x.id} className="rounded-xl border border-border bg-card p-3 text-sm">
+                <span className="font-medium">{x.name}</span> · {m.project(x.project_id)?.name}
+                {x.due && ` · due ${fmtDate(x.due)}`}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      <Section title="My tasks">
+        {all.length ? (
+          <div className="space-y-5">
+            {groups
+              .filter(([, ts]) => ts.length)
+              .map(([title, ts]) => (
+                <div key={title}>
+                  <h3 className="mb-2 text-sm font-semibold">
+                    {title} <span className="font-normal text-muted-foreground">{ts.length}</span>
+                  </h3>
+                  <TaskList tasks={[...ts].sort(order)} />
+                </div>
+              ))}
+          </div>
+        ) : (
+          <Empty>Nothing assigned to you yet.</Empty>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function CheckIn({ p }: { p: Person }) {
+  const { m, actor } = useCc();
+  const [forceMonday, setForceMonday] = useState(false);
+  const monday = forceMonday || isMonday(m.now);
+  const focus = m.focusFor(p.id).items;
+  const weekDefault = useMemo(() => {
+    const list = m
+      .tasksOf(p.id)
+      .filter((t) => isOpen(t) && t.status !== "blocked")
+      .sort(order)
+      .filter((t) => t.status === "in_progress" || (dayDiff(t.due) ?? 999) <= 7);
+    return (list.length ? list : focus).map((t) => `- ${t.title}`).join("\n");
+  }, [m, p.id, focus]);
+  const todayDefault = focus.map((t) => `- ${t.title}`).join("\n");
+  const key = `${p.id}_${m.now}`;
+  const [state, setState] = useState({
+    key,
+    rating: 0,
+    today: todayDefault,
+    week: weekDefault,
+    edited: { today: false, week: false },
+  });
+  useEffect(() => {
+    setState((s) =>
+      s.key !== key
+        ? {
+            key,
+            rating: 0,
+            today: todayDefault,
+            week: weekDefault,
+            edited: { today: false, week: false },
+          }
+        : {
+            ...s,
+            today: s.edited.today ? s.today : todayDefault,
+            week: s.edited.week ? s.week : weekDefault,
+          },
+    );
+  }, [key, todayDefault, weekDefault]);
+  const parts: string[] = [];
+  if (monday) parts.push(`This week:\n${state.week.trim()}`);
+  parts.push(`Today's priorities:\n${state.today.trim()}`);
+  if (state.rating) parts.push(`${state.rating}/10`);
+  const text = parts.join("\n\n");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(
+        `Copied. Paste it into Flock.${state.rating ? "" : " Tip: pick your rating out of 10 first."}`,
+      );
+    } catch {
+      toast("Select the text and press Cmd+C (or Ctrl+C) to copy, then paste into Flock.");
+    }
+  };
+  return (
+    <Card className="mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Daily check-in</h2>
+        {actor.isAdmin && (
+          <Button size="sm" variant="ghost" onClick={() => setForceMonday(!forceMonday)}>
+            {forceMonday ? "Show today's version" : "Preview the Monday version"}
+          </Button>
+        )}
+      </div>
+      <div className={cn("mt-3 grid gap-3", monday && "md:grid-cols-2")}>
+        {monday && (
+          <div>
+            <Label htmlFor="ci-week">This week</Label>
+            <Textarea
+              id="ci-week"
+              rows={5}
+              value={state.week}
+              onChange={(e) =>
+                setState({
+                  ...state,
+                  week: e.target.value,
+                  edited: { ...state.edited, week: true },
+                })
+              }
+            />
+          </div>
+        )}
+        <div>
+          <Label htmlFor="ci-today">Today's priorities</Label>
+          <Textarea
+            id="ci-today"
+            rows={5}
+            value={state.today}
+            onChange={(e) =>
+              setState({
+                ...state,
+                today: e.target.value,
+                edited: { ...state.edited, today: true },
+              })
+            }
+          />
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-1">
+        <span className="mr-1 text-xs text-muted-foreground">How are you going?</span>
+        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+          <Button
+            key={n}
+            size="sm"
+            variant={state.rating === n ? "default" : "outline"}
+            className="h-8 w-8 p-0"
+            onClick={() => setState({ ...state, rating: n })}
+          >
+            {n}
+          </Button>
+        ))}
+      </div>
+      <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{text}</pre>
+      <Button className="mt-2" onClick={() => void copy()}>
+        Copy for Flock
+      </Button>
+    </Card>
+  );
+}
+
+function FocusCard({ p }: { p: Person }) {
+  const { m, actor } = useCc();
+  const run = useRun();
+  const [picking, setPicking] = useState(false);
+  const focus = m.focusFor(p.id);
+  const options = m
+    .tasksOf(p.id)
+    .filter((t) => t.status === "not_started" || t.status === "in_progress")
+    .sort(order);
+  const [sel, setSel] = useState<string[]>([]);
+  const blocked = m.tasksOf(p.id).filter((t) => t.status === "blocked").length;
+  const isChosen = focus.chosen && Array.isArray(focus.chosen.ids);
+  const save = (ids: string[] | null) =>
+    void run(
+      () => act.setFocus(p.id, m.now, ids),
+      ids ? "Today's focus saved" : "Back to the suggestion",
+    ).then((ok) => ok && setPicking(false));
+  return (
+    <Section
+      title="Today's focus"
+      action={
+        !picking && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setSel(focus.items.map((t) => t.id));
+              setPicking(true);
+            }}
+          >
+            Adjust
+          </Button>
+        )
+      }
+    >
+      <p className="-mt-2 mb-2 text-xs text-muted-foreground">
+        {isChosen
+          ? `Set by ${focus.chosen!.by_label === actor.byLabel ? "you" : focus.chosen!.by_label} at ${fmtTime(focus.chosen!.at)}`
+          : "Suggested from priority, due dates and status. Adjust it if it's not right."}
+      </p>
+      {picking ? (
+        <Card>
+          <p className="mb-2 text-sm text-muted-foreground">Pick up to 5 for today.</p>
+          <ul className="space-y-1">
+            {options.map((t) => (
+              <li key={t.id}>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={sel.includes(t.id)}
+                    onChange={(e) => {
+                      if (e.target.checked && sel.length >= 5) return toast("Kept the first 5");
+                      setSel(e.target.checked ? [...sel, t.id] : sel.filter((x) => x !== t.id));
+                    }}
+                  />
+                  <span>
+                    {t.title}{" "}
+                    <span className="text-xs text-muted-foreground">· {m.dueText(t)}</span>
+                    {focus.suggestedIds.has(t.id) && (
+                      <span className="ml-1 rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-900">
+                        Suggested
+                      </span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => save(sel)}>
+              Save today's focus
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => save(null)}>
+              Use the suggestion
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setPicking(false)}>
+              Cancel
+            </Button>
+          </div>
+        </Card>
+      ) : focus.items.length ? (
+        <ol className="space-y-2">
+          {focus.items.map((t, i) => (
+            <li
+              key={t.id}
+              className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-sm"
+            >
+              <span className="font-display text-lg font-semibold text-muted-foreground">
+                {i + 1}
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <StatusPill status={t.status} />
+                  <span className="font-medium">{t.title}</span>
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  {m.where(t)} · {m.dueText(t)}
+                  {focus.why?.get(t.id) && ` · ${focus.why.get(t.id)!.join(", ")}`}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <Empty>Nothing to focus on right now.</Empty>
+      )}
+      {blocked > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {plural(blocked, "blocked task")} need unblocking first; they're not counted as focus.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function NewTaskForm({ p, onDone }: { p: Person; onDone: () => void }) {
+  const { m, actor, nav } = useCc();
+  const run = useRun();
+  const [f, setF] = useState({
+    title: "",
+    description: "",
+    due: "",
+    priority: "normal",
+    projectId: "",
+    milestoneId: "",
+  });
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  const standardMs = m.milestones
+    .filter((x) => !x.restricted)
+    .sort(
+      (a, b) =>
+        Number(b.owner_id === p.id) - Number(a.owner_id === p.id) || a.name.localeCompare(b.name),
+    );
+  const standardProjects = m.projects.filter(
+    (x) => !x.restricted && x.status !== "completed" && x.status !== "cancelled",
+  );
+  const preview = actor.isAdmin && nav.previewId === p.id;
+  return (
+    <form
+      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!f.title.trim()) return toast.error("Give the task a title");
+        if (actor.isAdmin) {
+          const ms = m.milestone(f.milestoneId);
+          void run(
+            () =>
+              act.createTask(
+                { ...actor, onBehalfOf: preview && p.id !== m.data.myPersonId ? p.id : null },
+                {
+                  title: f.title.trim().slice(0, 300),
+                  description: f.description.slice(0, 4000),
+                  person_id: p.id,
+                  due: f.due || null,
+                  priority: f.priority as Task["priority"],
+                  project_id: ms?.project_id ?? (f.projectId || null),
+                  milestone_id: ms?.id ?? null,
+                  created_by: m.data.myPersonId,
+                },
+                "Added this task",
+              ),
+            p.id !== m.data.myPersonId
+              ? `Task added for ${firstName(p)} (recorded as ${actor.byLabel})`
+              : "Task added",
+          ).then((ok) => ok && onDone());
+          return;
+        }
+        void run(
+          () =>
+            act.addMyTask({
+              ...f,
+              title: f.title.trim().slice(0, 300),
+              description: f.description.slice(0, 4000),
+              due: f.due || null,
+            }),
+          "Task added",
+        ).then((ok) => ok && onDone());
+      }}
+    >
+      <div className="md:col-span-2">
+        <Label htmlFor="nt-title">Task</Label>
+        <input
+          id="nt-title"
+          className={fieldClass}
+          value={f.title}
+          maxLength={300}
+          onChange={(e) => set({ title: e.target.value })}
+          required
+        />
+      </div>
+      <div className="md:col-span-2">
+        <Label htmlFor="nt-desc">Details</Label>
+        <Textarea
+          id="nt-desc"
+          rows={2}
+          value={f.description}
+          maxLength={4000}
+          onChange={(e) => set({ description: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="nt-due">Due</Label>
+        <input
+          id="nt-due"
+          type="date"
+          className={fieldClass}
+          value={f.due}
+          onChange={(e) => set({ due: e.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="nt-prio">Priority</Label>
+        <select
+          id="nt-prio"
+          className={fieldClass}
+          value={f.priority}
+          onChange={(e) => set({ priority: e.target.value })}
+        >
+          {PRIORITIES.map((x) => (
+            <option key={x} value={x}>
+              {PRIORITY_LABEL[x]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="nt-ms">Milestone</Label>
+        <select
+          id="nt-ms"
+          className={fieldClass}
+          value={f.milestoneId}
+          onChange={(e) => set({ milestoneId: e.target.value })}
+        >
+          <option value="">No milestone</option>
+          {standardMs.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label htmlFor="nt-proj">Project</Label>
+        <select
+          id="nt-proj"
+          className={fieldClass}
+          value={f.projectId}
+          disabled={!!f.milestoneId}
+          onChange={(e) => set({ projectId: e.target.value })}
+        >
+          <option value="">No project (day-to-day)</option>
+          {standardProjects.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex gap-2 md:col-span-2">
+        <Button type="submit">Add task</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function TeamWork({ me }: { me: string }) {
+  const { m } = useCc();
+  const work = m.tasks.filter(
+    (t) => !t.restricted && isOpen(t) && !m.isScheduled(t) && t.person_id,
+  );
+  const byPerson = m.people
+    .map((p) => ({ p, ts: work.filter((t) => t.person_id === p.id).sort(order) }))
+    .filter((x) => x.ts.length);
+  if (!byPerson.length)
+    return (
+      <div className="mt-6">
+        <Empty>No open team work right now.</Empty>
+      </div>
+    );
+  return (
+    <div className="mt-6 space-y-2">
+      {byPerson.map(({ p, ts }) => (
+        <details
+          key={p.id}
+          open={p.id === me}
+          className="rounded-2xl border border-border bg-card p-3"
+        >
+          <summary className="cursor-pointer">
+            <span className="font-semibold">
+              {p.name}
+              {p.id === me && " (you)"}
+            </span>{" "}
+            <span className="text-sm text-muted-foreground">
+              {ts.length} open · {ts.filter((t) => t.status === "in_progress").length} in progress ·{" "}
+              {ts.filter((t) => t.status === "blocked").length} blocked
+            </span>
+          </summary>
+          <ul className="mt-2 space-y-2">
+            {ts.map((t) => (
+              <li key={t.id} className="text-sm">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <StatusPill status={t.status} />
+                  <span className={cn(late(t) && "text-red-600")}>{t.title}</span>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {m.where(t)} · {m.dueText(t)}
+                  {t.status === "blocked" && t.blocked_reason && ` · Blocked: ${t.blocked_reason}`}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </div>
+  );
+}
