@@ -66,7 +66,6 @@ In Supabase → **Authentication**:
    `src/integrations/supabase/public-config.ts` (both are public by design). Fill them in from Supabase →
    **Project Settings → Data API** (Project URL) and **API Keys** (Publishable key) before deploying.
    Never put the secret key (`sb_secret_...`) in the code. The app doesn't use it.
-   Optional: set `STARTINFINITY_API_TOKEN` in Vercel only if you want new events pushed to Start Infinity.
 
 4. Click **Deploy**. When it finishes, copy the address back into Supabase (step 3.3).
 

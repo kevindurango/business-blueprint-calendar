@@ -42,7 +42,6 @@ import {
   CALENDAR_YEAR,
   categories,
   CATEGORY_GROUPS,
-  groupOf,
   type CategoryGroup,
   categoryById,
   categoryOn,
@@ -65,7 +64,6 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { createInfinityEventFn } from "@/lib/infinity.functions";
 
 import { supabase } from "@/integrations/supabase/client";
 import { LogOut, Lock } from "lucide-react";
@@ -209,7 +207,6 @@ export function CalendarDashboard() {
   };
   const pendingLeave = customEvents.filter((e) => e.teamKind === "leave" && e.leaveStatus === "pending");
   const { categoriesVersion, addCategory } = useEventCategories(canEdit);
-  const pushToInfinity = useServerFn(createInfinityEventFn);
   const [typeDialogOpen, setTypeDialogOpen] = useState(false);
   const PARENT_CATEGORIES: { id: CategoryGroup; label: string }[] = [
     { id: "live", label: "BB Live Events" },
@@ -224,42 +221,14 @@ export function CalendarDashboard() {
   });
   const [typeError, setTypeError] = useState<string | null>(null);
 
-  /** Save locally; only BB Live Events are mirrored onto the Start Infinity board. */
-  const saveAndSync = useCallback(
+  /** Save a new event to the calendar. */
+  const saveEvent = useCallback(
     async (event: CalendarEvent) => {
       const saved = await addEvent(event);
       if (!saved) throw new Error("Could not save the event.");
-
-      // Non-live categories (travel, marketing, ops) stay local only.
-      const cat = categoryById[event.category];
-      if (cat && groupOf(cat) !== "live") {
-        toast.success("Event saved.");
-        return;
-      }
-
-
-      try {
-        const result = await pushToInfinity({
-          data: {
-            title: event.title,
-            type: categoryById[event.category]?.label ?? event.category,
-            speaker: event.speaker,
-            date: event.date,
-            description: event.description || undefined,
-            url: event.url,
-          },
-        });
-        if (!result.ok) throw new Error(result.error || "Start Infinity sync failed.");
-        toast.success("Event saved and sent to Start Infinity.");
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (typeof window !== "undefined") {
-          window.alert("🚨 CRITICAL SYNC FAILURE DETAIL: " + message);
-        }
-        throw error instanceof Error ? error : new Error(message);
-      }
+      toast.success("Event saved.");
     },
-    [addEvent, pushToInfinity],
+    [addEvent],
   );
 
 
@@ -868,9 +837,9 @@ export function CalendarDashboard() {
         open={addDate !== null}
         onOpenChange={(o) => !o && setAddDate(null)}
         onSave={async (event) => {
-          // Both the local save and the Infinity sync must resolve before the
-          // dialog closes; a throw here keeps the modal open with the data.
-          await saveAndSync(event);
+          // The save must resolve before the dialog closes; a throw here keeps
+          // the modal open with the data.
+          await saveEvent(event);
           setSelectedDay(event.date);
           setSelectedEvent(null);
         }}
