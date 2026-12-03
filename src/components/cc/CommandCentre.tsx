@@ -182,7 +182,7 @@ export function CommandCentre() {
                       onClick={() => go({ tab: id })}
                       className={cn(
                         "-mb-px border-b-2 px-3 py-2 font-medium",
-                        setup ? "text-sm" : "text-base",
+                        setup ? "text-xs" : "text-sm",
                         nav.tab === id
                           ? "border-primary text-foreground"
                           : "border-transparent text-muted-foreground hover:text-foreground",

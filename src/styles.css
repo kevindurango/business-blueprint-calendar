@@ -234,7 +234,8 @@
 @media (max-width: 639px) { .team-entry-bar { font-size: 11px; padding-inline: 2px; } .team-legend { gap: 6px 10px; } }
 
 /* ---- Command Centre: Business Blueprint Style Guide 2027 ----
-   Colours from the guide; headings in DIN Pro Condensed (Barlow Condensed stands in where DIN isn't installed).
+   Colours from the guide; headings in DIN Pro at normal width (the condensed cut is hard to read on screen),
+   with Barlow, a DIN-style font, where DIN Pro isn't installed.
    Scoped to the Command Centre, so the calendar keeps its own look. */
 .cc-brand {
   --bb-navy: #00254c;
@@ -263,11 +264,11 @@ html:not(.dark) .cc-brand {
 .cc-brand h1,
 .cc-brand h2,
 .cc-brand h3 {
-  font-family: "DIN Pro Condensed", "DINPro-Condensed", "DIN Condensed", "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  font-family: "DIN Pro", "DINPro", "Barlow", ui-sans-serif, sans-serif;
   letter-spacing: 0.005em;
 }
 .cc-brand nav button {
-  font-family: "DIN Pro Condensed", "DINPro-Condensed", "DIN Condensed", "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  font-family: "DIN Pro", "DINPro", "Barlow", ui-sans-serif, sans-serif;
   letter-spacing: 0.01em;
 }
 /* Status tones: brand colour as a soft background, a darker shade for the text */
