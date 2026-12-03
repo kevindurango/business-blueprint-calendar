@@ -92,3 +92,30 @@ This is enforced by the database (row-level security and checked `cc_*` function
   reassigned or left out. Nothing reaches the team until an admin approves.
 - A step whose role is empty, out of use or has no one in it stays unassigned and shows under "Tasks without an owner".
 - Projects approved before roles existed keep their owners; roles apply to new approvals only.
+
+## Steps: a task broken into sequential steps
+
+Migration `db/migrations/20261206_01_cc_task_steps.sql`. Existing tasks have no steps and work exactly as before.
+
+- **Admin:** open any task → **Break into steps**. Each step has a title, details, owner, due date, the evidence
+  needed to finish (none, a link, a note, or either) and which steps it waits for (by default the step before).
+  Steps can be added, moved up or down (steps that simply followed the step before keep doing so), and removed
+  (kept in Removed tasks with their history; steps that waited for it then wait for what it waited for). Owners,
+  revised targets and the rest are changed on the step itself, as on any task.
+- **Each step is an ordinary task** in the same project and milestone (`cc_tasks.parent_id`, `step_order`), so it
+  shows in its owner's My work with the usual notes and history. The **main task** is a container: admins see it in
+  the project and under **Tasks with steps** on Team overview; the team never sees it, and it isn't counted in
+  workloads. It moves to In progress when work on a step starts and to Done when every step is done.
+- **Locks:** a step is locked while any step it waits for (`cc_task_deps`) isn't done. Locked steps appear greyed
+  out in My work with "Waiting for <name>: <step>". The team can't start, block or complete them (checked in the
+  database). When the last prerequisite is completed the step becomes active automatically (`activated_at`). An
+  admin can change a locked step's status; it's recorded as an admin override.
+- **Evidence** (`cc_task_evidence`, links or notes only): if a step needs it, it can't be marked done until it's
+  added (admins can override, recorded). Evidence is visible to admins, the step's owner and the owners of the steps
+  that wait for it, where it shows as "From the previous step".
+- **Dates and delays:** original due dates never move, and a step past its due date shows as overdue even while it's
+  locked. Each step records when it became active, when work started (first set to In progress) and when it was
+  completed. The admin view shows, per step: on time or how many days late, how much of that came from waiting for
+  the previous step and how much was its own, and when it became available against the plan (the due date of the
+  step it waited for). **Delay caused by** names the first step that was late on its own account, its owner, by how
+  much, and the later steps it held up.

@@ -16,6 +16,7 @@ import {
 } from "@/lib/cc/types";
 import { DuePill, Pill, PriorityPill, StatusPill, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
+import { EvidenceBlock, LockNotice, SequencePanel, StepAdmin, stepState } from "./Steps";
 
 export function TaskList({
   tasks,
@@ -51,9 +52,15 @@ export function TaskRow({
   const adminMode = actor.isAdmin && nav.mode === "admin";
   const person = m.person(t.person_id);
   const scheduled = adminMode && m.isScheduled(t) ? m.activation(t) : null;
+  const locked = m.isLocked(t);
+  const waiting = m.waitingFor(t);
+  const main = m.mainOf(t);
+  const steps = m.stepsOf(t.id);
+  const stepCause =
+    adminMode && steps.length ? steps.map((x) => m.delayCause(x)).find(Boolean) : null;
 
   return (
-    <li id={`task-${t.id}`} className="bg-card">
+    <li id={`task-${t.id}`} className={cn("bg-card", locked && "bg-muted/40")}>
       <div className="flex items-start gap-3 px-4 py-3">
         <button
           type="button"
@@ -62,7 +69,13 @@ export function TaskRow({
           aria-expanded={open}
         >
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <StatusPill status={t.status} />
+            {locked ? (
+              <Pill className="bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                🔒 Waiting for a previous step
+              </Pill>
+            ) : (
+              <StatusPill status={t.status} />
+            )}
             <PriorityPill t={t} />
             <DuePill t={t} text={m.dueText(t)} />
             {adminMode && t.restricted && (
@@ -75,6 +88,29 @@ export function TaskRow({
                 Added by {firstName(m.person(t.created_by)) || "the team"}
               </Pill>
             )}
+            {adminMode && main && (
+              <Pill className="border border-border text-muted-foreground">
+                Step {m.stepsOf(main.id).indexOf(t) + 1} of {m.stepsOf(main.id).length} ·{" "}
+                {main.title.slice(0, 40)}
+              </Pill>
+            )}
+            {adminMode && steps.length > 0 && (
+              <Pill className="bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200">
+                {steps.filter((x) => x.status === "done").length} of {steps.length} steps done
+                {steps.find((x) => isOpen(x) && !m.isLocked(x))
+                  ? ` · now: ${stepState(
+                      m,
+                      steps.find((x) => isOpen(x) && !m.isLocked(x))!,
+                    ).label.toLowerCase()} (${firstName(m.person(steps.find((x) => isOpen(x) && !m.isLocked(x))!.person_id)) || "unassigned"})`
+                  : ""}
+              </Pill>
+            )}
+            {stepCause && (
+              <Pill className="bg-red-100 text-red-900">
+                Delayed by: {stepCause.title.slice(0, 40)} (
+                {firstName(m.person(stepCause.person_id)) || "unassigned"})
+              </Pill>
+            )}
             {scheduled && (
               <Pill className="border border-dashed border-border text-muted-foreground">
                 Scheduled · active from {fmtDate(scheduled.date)}
@@ -85,6 +121,7 @@ export function TaskRow({
             className={cn(
               "font-medium leading-snug",
               t.status === "done" && "text-muted-foreground line-through",
+              locked && "text-muted-foreground",
             )}
           >
             {t.title}
@@ -92,6 +129,15 @@ export function TaskRow({
           <div className="mt-0.5 text-xs text-muted-foreground">
             {showPerson && <>{person?.name ?? "Unassigned"} · </>}
             {m.where(t)}
+            {waiting.length > 0 && (
+              <>
+                {" "}
+                · Waiting for{" "}
+                {waiting
+                  .map((p) => `${firstName(m.person(p.person_id)) || "someone"}: ${p.title}`)
+                  .join("; ")}
+              </>
+            )}
             {t.status === "blocked" && t.blocked_reason && <> · Blocked: {t.blocked_reason}</>}
             {t.status === "done" && t.completed_by && <> · Marked done by {t.completed_by}</>}
           </div>
@@ -129,6 +175,10 @@ function TaskBody({ t }: { t: Task }) {
     ownTask ||
     (actor.isAdmin && t.source === "team" && t.created_by === nav.previewId);
   const isWorkflow = t.original_due !== null;
+  const locked = m.isLocked(t);
+  const lockedForMe = locked && !actor.isAdmin;
+  const needsEvidence = !!t.evidence && !m.hasEvidence(t);
+  const isMain = m.isMain(t);
   const [blocking, setBlocking] = useState(false);
   const [editing, setEditing] = useState(false);
   const notes = m.data.notes
@@ -266,18 +316,42 @@ function TaskBody({ t }: { t: Task }) {
               Update for {firstName(person)} (recorded as {actor.byLabel})
             </p>
           )}
+          <LockNotice t={t} />
+          {isMain ? (
+            <p className="text-xs text-muted-foreground">
+              This task follows its steps: it's done when every step is done.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-1.5">
             {STATUSES.map((s) => (
               <Button
                 key={s}
                 size="sm"
                 variant={t.status === s ? "default" : "outline"}
+                disabled={
+                  (s !== "not_started" && lockedForMe) ||
+                  (s === "done" && needsEvidence && !actor.isAdmin)
+                }
+                title={
+                  s !== "not_started" && lockedForMe
+                    ? "Waiting for a previous step"
+                    : s === "done" && needsEvidence && !actor.isAdmin
+                      ? "Add the required evidence first"
+                      : undefined
+                }
                 onClick={() => changeStatus(s)}
               >
                 {STATUS_LABEL[s]}
               </Button>
             ))}
           </div>
+          {needsEvidence && isOpen(t) && !locked && (
+            <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+              {actor.isAdmin
+                ? "Required evidence isn't added yet: marking it done now is recorded as an admin override."
+                : "Add the required evidence below before marking this done."}
+            </p>
+          )}
           {blocking && (
             <form
               className="mt-2 flex gap-2"
@@ -348,6 +422,10 @@ function TaskBody({ t }: { t: Task }) {
           Only {person?.name ?? "the assignee"} or an admin can update this task.
         </p>
       )}
+
+      <EvidenceBlock t={t} canUpdate={canUpdate} />
+      {adminMode && t.parent_id && <StepAdmin t={t} />}
+      {adminMode && !t.parent_id && <SequencePanel t={t} />}
 
       <div className="mt-4">
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

@@ -4,7 +4,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import type { Activity, CcData, Focus, Milestone, Note, Person, Project, Task } from "./types";
+import type {
+  Activity,
+  CcData,
+  Evidence,
+  EvidenceKind,
+  Focus,
+  Milestone,
+  Note,
+  Person,
+  Project,
+  Task,
+  TaskDep,
+} from "./types";
 
 // The generated database types don't include the Command Centre tables yet.
 const db = supabase as unknown as SupabaseClient;
@@ -15,6 +27,11 @@ async function rows<T>(table: string): Promise<T[]> {
   const { data, error } = await db.from(table).select("*");
   if (error) throw new Error(error.message);
   return (data ?? []) as T[];
+}
+/** For tables added by a later migration: empty until it has run. */
+async function optionalRows<T>(table: string): Promise<T[]> {
+  const { data, error } = await db.from(table).select("*");
+  return error ? [] : ((data ?? []) as T[]);
 }
 
 export interface CcLoad extends CcData {
@@ -31,15 +48,18 @@ async function loadAll(): Promise<CcLoad | null> {
   const isAdmin = Boolean(admin.data);
   const myPersonId = (me.data as string | null) ?? null;
   if (!isAdmin && !myPersonId) return null; // signed in, but not on the team list
-  const [people, projects, milestones, tasks, notes, activity, focus] = await Promise.all([
-    rows<Person>("cc_people"),
-    rows<Project>("cc_projects"),
-    rows<Milestone>("cc_milestones"),
-    rows<Task>("cc_tasks"),
-    rows<Note>("cc_notes"),
-    rows<Activity>("cc_activity"),
-    rows<Focus>("cc_focus"),
-  ]);
+  const [people, projects, milestones, tasks, notes, activity, focus, deps, evidence] =
+    await Promise.all([
+      rows<Person>("cc_people"),
+      rows<Project>("cc_projects"),
+      rows<Milestone>("cc_milestones"),
+      rows<Task>("cc_tasks"),
+      rows<Note>("cc_notes"),
+      rows<Activity>("cc_activity"),
+      rows<Focus>("cc_focus"),
+      optionalRows<TaskDep>("cc_task_deps"),
+      optionalRows<Evidence>("cc_task_evidence"),
+    ]);
   return {
     isAdmin,
     myPersonId,
@@ -54,6 +74,8 @@ async function loadAll(): Promise<CcLoad | null> {
     notes,
     activity,
     focus,
+    deps,
+    evidence,
   };
 }
 
@@ -335,4 +357,112 @@ export async function savePerson(id: string | null, fields: Partial<Person>) {
   if (res.error?.code === "23505")
     throw new Error("Someone else on the team list already has that email.");
   check(res);
+}
+
+// ----- Steps (a main task broken into sequential steps) -----
+
+export interface StepFields {
+  title: string;
+  description: string;
+  person_id: string | null;
+  due: string | null;
+  evidence: EvidenceKind | null;
+  /** The steps it waits for. */
+  after: string[];
+}
+
+export async function addStep(parentId: string, f: StepFields) {
+  check(
+    await db.rpc("cc_add_step", {
+      p_parent: parentId,
+      p_title: f.title,
+      p_description: f.description,
+      p_person: f.person_id,
+      p_due: f.due || null,
+      p_evidence: f.evidence ?? "",
+      p_after: f.after,
+    }),
+  );
+}
+
+/** Set which steps a step waits for (activation and locks follow automatically). */
+export async function setStepDeps(
+  a: Actor,
+  step: Task,
+  after: string[],
+  current: string[],
+  names: Map<string, string>,
+) {
+  const add = after.filter((x) => !current.includes(x));
+  const drop = current.filter((x) => !after.includes(x));
+  if (!add.length && !drop.length) return;
+  // Add before removing, so the step never briefly has no prerequisites (which would activate it).
+  if (add.length)
+    check(
+      await db.from("cc_task_deps").insert(add.map((d) => ({ task_id: step.id, depends_on: d }))),
+    );
+  if (drop.length)
+    check(await db.from("cc_task_deps").delete().eq("task_id", step.id).in("depends_on", drop));
+  await logTask(
+    a,
+    step.id,
+    after.length
+      ? `Now waits for: ${after.map((x) => `"${names.get(x) ?? "a step"}"`).join(", ")}`
+      : "No longer waits for another step",
+  );
+}
+
+/** Move a step up or down. Steps that simply followed the step before them keep doing so in the new order. */
+export async function moveStep(a: Actor, steps: Task[], deps: TaskDep[], step: Task, dir: -1 | 1) {
+  const i = steps.findIndex((s) => s.id === step.id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= steps.length) return;
+  const before = steps.map((s) => s.id);
+  const after = [...before];
+  [after[i], after[j]] = [after[j], after[i]];
+  const depsOf = (id: string) => deps.filter((d) => d.task_id === id).map((d) => d.depends_on);
+  const names = new Map(steps.map((s) => [s.id, s.title]));
+  for (let k = 0; k < after.length; k++)
+    check(
+      await db
+        .from("cc_tasks")
+        .update({ step_order: k + 1 })
+        .eq("id", after[k]),
+    );
+  // Relink only steps whose prerequisites were exactly "the step before" (or none, for the first step).
+  for (const id of before) {
+    const cur = depsOf(id);
+    const oldIdx = before.indexOf(id);
+    const wasLinear =
+      oldIdx === 0 ? cur.length === 0 : cur.length === 1 && cur[0] === before[oldIdx - 1];
+    if (!wasLinear) continue;
+    const newIdx = after.indexOf(id);
+    const want = newIdx === 0 ? [] : [after[newIdx - 1]];
+    if (want.join() !== cur.join())
+      await setStepDeps(
+        a,
+        steps.find((s) => s.id === id)!,
+        want,
+        cur,
+        names,
+      );
+  }
+  await logTask(a, step.id, `Moved to step ${j + 1}`);
+}
+
+/** Remove a step (kept in Removed tasks with its history). Steps that waited for it wait for its prerequisites. */
+export async function removeStep(a: Actor, step: Task, deps: TaskDep[]) {
+  const mine = deps.filter((d) => d.task_id === step.id).map((d) => d.depends_on);
+  const dependents = deps.filter((d) => d.depends_on === step.id).map((d) => d.task_id);
+  for (const id of dependents) {
+    const rows = mine
+      .filter((x) => !deps.some((d) => d.task_id === id && d.depends_on === x))
+      .map((x) => ({ task_id: id, depends_on: x }));
+    if (rows.length) check(await db.from("cc_task_deps").insert(rows));
+  }
+  await removeTask(a, step);
+}
+
+export async function addEvidence(taskId: string, url: string, note: string) {
+  check(await db.rpc("cc_add_task_evidence", { p_task: taskId, p_url: url, p_note: note }));
 }

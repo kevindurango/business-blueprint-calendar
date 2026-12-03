@@ -92,6 +92,16 @@ export function Overview() {
       <EventsWaiting />
       <EventChanges />
 
+      {m.mainTasks.some(isOpen) && (
+        <Section title="Tasks with steps" count={m.mainTasks.filter(isOpen).length}>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Open a task to see every step, who has it, what's locked and where any delay started.
+            The team sees only their own step.
+          </p>
+          <TaskList tasks={m.mainTasks.filter(isOpen)} showPerson />
+        </Section>
+      )}
+
       <Section title="Needs your attention" count={attention.length}>
         <TaskList
           tasks={attention}

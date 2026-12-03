@@ -443,7 +443,12 @@ function ProjectPage({ pr }: { pr: Project }) {
             <ProjectTaskForm pr={pr} milestoneId="" onDone={() => setAddingTask(null)} />
           </div>
         )}
-        <TaskFilters ts={ts} mss={mss} />
+        <TaskFilters
+          ts={
+            m.mode === "admin" ? [...m.mainTasks.filter((x) => x.project_id === pr.id), ...ts] : ts
+          }
+          mss={mss}
+        />
       </Section>
 
       <Section title="Project history">
@@ -558,7 +563,19 @@ function MilestoneBlock({
       )}
       {open && (
         <div className="mt-3 space-y-2">
-          <TaskList tasks={ts} showPerson empty="No tasks linked to this milestone yet." />
+          <TaskList
+            tasks={
+              // Admins see a task with steps as one row (its steps are inside it); the team sees each step.
+              m.mode === "admin"
+                ? [
+                    ...m.mainTasks.filter((x) => x.milestone_id === ms.id),
+                    ...ts.filter((x) => !x.parent_id),
+                  ]
+                : ts
+            }
+            showPerson
+            empty="No tasks linked to this milestone yet."
+          />
           {addingTask ? (
             <ProjectTaskForm pr={pr} milestoneId={ms.id} onDone={onTaskDone} />
           ) : (

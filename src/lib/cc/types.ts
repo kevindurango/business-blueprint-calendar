@@ -101,9 +101,39 @@ export interface Task {
   due_rule: { k: string; d?: number; session?: string | null } | null;
   source_label: string | null;
   source_flag: string | null;
+  /** Steps: the main task this is a step of, and its place in the order. */
+  parent_id: string | null;
+  step_order: number | null;
+  /** Evidence needed before it can be marked done (null = none). */
+  evidence: EvidenceKind | null;
+  /** When a step became workable (its prerequisites were done), and when work first started. */
+  activated_at: string | null;
+  started_at: string | null;
   created_at: string;
   updated_at: string;
   updated_by: string;
+}
+
+export type EvidenceKind = "link" | "note" | "any";
+export const EVIDENCE_LABEL: Record<EvidenceKind, string> = {
+  link: "a link",
+  note: "a note",
+  any: "a link or a note",
+};
+
+/** A step waits for another step to be done. */
+export interface TaskDep {
+  task_id: string;
+  depends_on: string;
+}
+
+export interface Evidence {
+  id: string;
+  task_id: string;
+  url: string | null;
+  note: string | null;
+  by_label: string;
+  at: string;
 }
 
 export interface Note {
@@ -149,6 +179,9 @@ export interface CcData {
   notes: Note[];
   activity: Activity[];
   focus: Focus[];
+  /** Empty until the steps migration has run. */
+  deps: TaskDep[];
+  evidence: Evidence[];
 }
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {

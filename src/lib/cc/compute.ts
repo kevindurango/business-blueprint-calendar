@@ -1,6 +1,6 @@
 // The Command Centre's rules (overdue, scheduling, workload, focus, project health), following
 // the Command Centre rebuild spec. Pure functions over one data snapshot.
-import { addDays, dayDiff, fmtDate, toWeekday, today } from "./dates";
+import { addDays, dayDiff, fmtDate, manilaDate, plural, toWeekday, today } from "./dates";
 import type { CcData, Focus, Milestone, Person, Priority, Project, Task } from "./types";
 
 export const WEIGHT: Record<Priority, number> = { critical: 3, high: 2, normal: 1, low: 0.5 };
@@ -77,7 +77,81 @@ export function createModel(data: CcData, mode: Mode) {
     return !!a && a.date > now && !msDone(m);
   };
 
-  const tasks = data.tasks.filter(visible);
+  // ----- Steps: a main task broken into sequential steps -----
+  // Each step is an ordinary task in its owner's lists. The main task is a container: it's only shown to
+  // admins (Projects and Sequences), and it's left out of counts and worklists so work isn't counted twice.
+  const allTasks = data.tasks.filter(visible);
+  const taskById = new Map(data.tasks.map((t) => [t.id, t]));
+  const stepsByParent = new Map<string, Task[]>();
+  for (const t of allTasks)
+    if (t.parent_id) stepsByParent.set(t.parent_id, [...(stepsByParent.get(t.parent_id) ?? []), t]);
+  for (const list of stepsByParent.values())
+    list.sort(
+      (a, b) =>
+        (a.step_order ?? 0) - (b.step_order ?? 0) || a.created_at.localeCompare(b.created_at),
+    );
+  const stepsOf = (id: string) => stepsByParent.get(id) ?? [];
+  const isMain = (t: Task) => stepsOf(t.id).length > 0;
+  const mainOf = (t: Task) => (t.parent_id ? taskById.get(t.parent_id) : undefined);
+  const prereqIds = new Map<string, string[]>();
+  for (const d of data.deps)
+    prereqIds.set(d.task_id, [...(prereqIds.get(d.task_id) ?? []), d.depends_on]);
+  /** The steps this one waits for (removed ones don't count). */
+  const prereqs = (t: Task) =>
+    (prereqIds.get(t.id) ?? [])
+      .map((id) => taskById.get(id))
+      .filter((x): x is Task => !!x && !x.removed);
+  /** Unfinished prerequisites: while there are any, the step is locked. */
+  const waitingFor = (t: Task) => (isOpen(t) ? prereqs(t).filter(isOpen) : []);
+  const isLocked = (t: Task) => waitingFor(t).length > 0;
+  const evidenceOf = (id: string) =>
+    data.evidence.filter((e) => e.task_id === id).sort((a, b) => a.at.localeCompare(b.at));
+  const hasEvidence = (t: Task) =>
+    !t.evidence ||
+    evidenceOf(t.id).some(
+      (e) =>
+        (t.evidence !== "note" && !!e.url?.trim()) || (t.evidence !== "link" && !!e.note?.trim()),
+    );
+
+  /** Timing of a step: when it could start against the plan, how late it was, and how much of that was its own. */
+  const stepTiming = (t: Task) => {
+    const pre = prereqs(t);
+    // Planned start: when its last prerequisite was due (the plan assumes they finish on time).
+    const plannedStart =
+      pre
+        .map((p) => p.due)
+        .filter((d): d is string => !!d)
+        .sort()
+        .pop() ?? null;
+    const activated = t.activated_at ? t.activated_at.slice(0, 10) : null;
+    const activatedDay = t.activated_at ? manilaDate(t.activated_at) : null;
+    const startBy = activatedDay ?? (pre.length && isLocked(t) ? now : null);
+    const activationDelay =
+      plannedStart && startBy ? Math.max(0, -(dayDiff(plannedStart, startBy) ?? 0)) : 0;
+    const endDay = t.status === "done" ? manilaDate(t.completed_at) : now;
+    const lateBy = t.due && endDay ? Math.max(0, -(dayDiff(t.due, endDay) ?? 0)) : 0;
+    const ownDelay = Math.max(0, lateBy - activationDelay);
+    const waited =
+      t.activated_at && pre.length
+        ? Math.max(0, -(dayDiff(manilaDate(t.created_at)!, activatedDay!) ?? 0))
+        : null;
+    return { plannedStart, activated, activationDelay, lateBy, ownDelay, waited };
+  };
+  /** The step that caused a step's delay: follow late prerequisites back to the first one that was late itself. */
+  const delayCause = (t: Task, seen = new Set<string>()): Task | null => {
+    if (seen.has(t.id)) return null;
+    seen.add(t.id);
+    const tm = stepTiming(t);
+    if (tm.activationDelay <= 0) return tm.ownDelay > 0 ? t : null;
+    const culprit = prereqs(t)
+      .filter((p) => stepTiming(p).lateBy > 0)
+      .sort((a, b) => stepTiming(b).lateBy - stepTiming(a).lateBy)[0];
+    if (!culprit) return tm.ownDelay > 0 ? t : null;
+    return delayCause(culprit, seen) ?? culprit;
+  };
+
+  const tasks = allTasks.filter((t) => !isMain(t));
+  const mainTasks = allTasks.filter(isMain);
   const milestones = data.milestones.filter((m) => visible(m) && m.status !== "cancelled");
   const projects = data.projects.filter(visible).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -165,7 +239,7 @@ export function createModel(data: CcData, mode: Mode) {
   };
   const suggested = (pid: string) => {
     const list = tasksOf(pid)
-      .filter((t) => t.status === "not_started" || t.status === "in_progress")
+      .filter((t) => (t.status === "not_started" || t.status === "in_progress") && !isLocked(t))
       .map((t) => ({ t, ...score(t) }))
       .sort((a, b) => b.s - a.s || (a.t.due ?? "9999").localeCompare(b.t.due ?? "9999"));
     const strong = list.filter((x) => x.s >= 30).length;
@@ -240,7 +314,12 @@ export function createModel(data: CcData, mode: Mode) {
   };
 
   const dueText = (t: Task) => {
-    if (t.status === "done") return t.completed_at ? `Done ${fmtDate(t.completed_at)}` : "Done";
+    if (t.status === "done") {
+      const tm = t.due && t.completed_at ? stepTiming(t) : null;
+      return t.completed_at
+        ? `Done ${fmtDate(t.completed_at)}${tm?.lateBy ? ` · ${plural(tm.lateBy, "day")} late` : ""}`
+        : "Done";
+    }
     if (!t.due) return "No due date";
     const n = dayDiff(t.due)!;
     if (n < 0 && t.needs_confirmation) return `Past due ${fmtDate(t.due)} · needs confirmation`;
@@ -285,6 +364,18 @@ export function createModel(data: CcData, mode: Mode) {
     msAtRisk,
     where,
     dueText,
+    allTasks,
+    mainTasks,
+    stepsOf,
+    isMain,
+    mainOf,
+    prereqs,
+    waitingFor,
+    isLocked,
+    evidenceOf,
+    hasEvidence,
+    stepTiming,
+    delayCause,
   };
 }
 
