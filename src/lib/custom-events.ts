@@ -38,6 +38,7 @@ type Row = {
   action_label: string | null;
   speaker: string | null;
   short: string | null;
+  audience?: string | null;
 };
 
 const toEvent = (r: Row): CalendarEvent => ({
@@ -61,6 +62,7 @@ const toEvent = (r: Row): CalendarEvent => ({
   actionLabel: r.action_label ?? undefined,
   speaker: r.speaker ?? undefined,
   short: r.short ?? undefined,
+  audience: r.audience === "platinum" || r.audience === "all" ? r.audience : undefined,
 });
 
 const toRow = (e: CalendarEvent, userId?: string) => ({
@@ -79,6 +81,7 @@ const toRow = (e: CalendarEvent, userId?: string) => ({
   action_label: e.actionLabel ?? null,
   speaker: e.speaker ?? null,
   short: e.short ?? null,
+  ...(e.audience ? { audience: e.audience } : {}),
   ...(userId ? { created_by: userId } : {}),
 });
 
@@ -122,7 +125,19 @@ const seriesUpdateRow = (event: CalendarEvent) => ({
   action_label: event.actionLabel ?? null,
   speaker: event.speaker ?? null,
   short: event.short ?? null,
+  ...(event.audience ? { audience: event.audience } : {}),
 });
+
+const EVENT_COLUMNS =
+  "id,series_id,title,date,end_date,time,location,category,day_categories,description,url,action_label,speaker,short,show_in,team_kind,owner_id,person_name,leave_status,revision";
+
+/** Read events, including the audience column when the database has it (it's added by a later migration,
+ *  so an older database still loads without it). */
+async function loadEventRows() {
+  const withAudience = await supabase.from("custom_events").select(`${EVENT_COLUMNS},audience`);
+  if (!withAudience.error) return withAudience;
+  return supabase.from("custom_events").select(EVENT_COLUMNS);
+}
 
 /**
  * Shared, cloud-backed team events plus the list of removed events.
@@ -138,11 +153,7 @@ export function useCustomEvents(canEdit: boolean, userId?: string) {
     const requestId = ++refreshId.current;
     const [events, deletions] = await Promise.all([
       // Creator identity + audit columns are intentionally not readable publicly.
-      supabase
-        .from("custom_events")
-        .select(
-           "id,series_id,title,date,end_date,time,location,category,day_categories,description,url,action_label,speaker,short,show_in,team_kind,owner_id,person_name,leave_status,revision",
-        ),
+      loadEventRows(),
       supabase.rpc("get_removed_event_keys"),
     ]);
     if (requestId !== refreshId.current) return;

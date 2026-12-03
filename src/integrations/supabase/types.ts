@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       custom_events: {
         Row: {
+          audience: string | null
           action_label: string | null
           category: string
           created_at: string
@@ -41,6 +42,7 @@ export type Database = {
           url: string | null
         }
         Insert: {
+          audience?: string | null
           action_label?: string | null
           category: string
           created_at?: string
@@ -66,6 +68,7 @@ export type Database = {
           url?: string | null
         }
         Update: {
+          audience?: string | null
           action_label?: string | null
           category?: string
           created_at?: string

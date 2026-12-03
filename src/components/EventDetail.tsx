@@ -183,6 +183,12 @@ export function EventDetail({
           <MapPin className="size-4 shrink-0 text-muted-foreground" />
           <dd className="min-w-0 whitespace-pre-line break-words">{event.location}</dd>
         </div>
+        {event.audience && (
+          <div className="flex items-center gap-3">
+            <Users className="size-4 shrink-0 text-muted-foreground" />
+            <dd className="min-w-0 truncate">{event.audience === "platinum" ? "Platinum members only" : "All members"}</dd>
+          </div>
+        )}
         {event.speaker && (
           <div className="flex items-center gap-3">
             <Mic className="size-4 shrink-0 text-muted-foreground" />

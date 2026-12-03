@@ -28,6 +28,8 @@ export const categories: EventCategory[] = [
   { id: "onlineroundtable", label: "Online Round Table Day (Platinum Only)", color: "#E7E8E7", text: "dark", group: "live" },
   { id: "conference", label: "Int'l Conference", color: "#FF2F92", text: "light", group: "live" },
   { id: "workshop", label: "Workshop Wednesday", color: "#0433FF", text: "light", group: "live" },
+  { id: "marketingmonday", label: "Marketing Monday", color: "#7B3FE4", text: "light", group: "live" },
+  { id: "funwithai", label: "Fun with AI Friday", color: "#00B4D8", text: "dark", group: "live" },
   { id: "ai", label: "AI Monthly", color: "#009193", text: "light", group: "live" },
   { id: "dale", label: "Dale Direct (Platinum Only)", color: "#FEA800", text: "dark", group: "live" },
   { id: "wealth", label: "Wealth Building Summit $$$", color: "#74B943", text: "dark", group: "live" },
@@ -114,6 +116,8 @@ export interface CalendarEvent {
   speaker?: string;
   /** short label rendered inside the wall-planner block */
   short?: string;
+  /** Who the event is for: everyone, or Platinum members only. */
+  audience?: "all" | "platinum";
 }
 
 /** Existing span-based events use their stable event id as a deterministic series id. */

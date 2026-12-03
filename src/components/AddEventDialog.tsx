@@ -15,7 +15,9 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -23,6 +25,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { categoryForType, getEventTypes, type EventTypeValue } from "@/lib/custom-events";
 import { categoryById, groupOf, type CalendarEvent, type CategoryGroup } from "@/lib/events";
 import { AUDIENCES, audienceLabel, showInOf, type Audience } from "@/lib/calendar-views";
+import {
+  AUDIENCE_LABEL,
+  MAX_REPEATS,
+  TIME_ZONES,
+  daysBetween,
+  formatTime,
+  monthlyLabel,
+  repeatDates,
+  ruleFor,
+  shiftDate,
+  timeZoneOf,
+  type EventAudience,
+  type Repeat,
+  type TimeZoneLabel,
+} from "@/lib/event-rules";
 
 const GROUPS: { id: CategoryGroup; label: string }[] = [
   { id: "live", label: "BB Live Events" },
@@ -44,8 +61,11 @@ const empty = {
   end: "10:00",
   startDate: "",
   endDate: "",
-  locationMode: "online" as "online" | "inperson",
-  address: "",
+  location: "Online",
+  timeZone: "" as TimeZoneLabel,
+  audience: "all" as EventAudience,
+  repeat: "none" as Repeat,
+  repeatUntil: "",
   // travel
   destination: "",
   reason: "",
@@ -66,6 +86,27 @@ const parseTimes = (time?: string) => {
   return single ? { start: single[1].padStart(5, "0"), end: empty.end } : null;
 };
 
+/** The type's group, and its "Rules for event" defaults when it has any. */
+const groupForType = (type: string): CategoryGroup => {
+  const c = categoryById[categoryForType(type)];
+  return c ? groupOf(c) : "live";
+};
+const withRule = <T extends typeof empty>(f: T, type: string): T => {
+  const rule = ruleFor(categoryForType(type));
+  const next = { ...f, type, group: groupForType(type) };
+  if (!rule) return next;
+  return {
+    ...next,
+    start: rule.start,
+    end: rule.end,
+    timeZone: rule.timeZone,
+    url: rule.url,
+    showIn: [...rule.showIn],
+    audience: rule.audience,
+    location: rule.location,
+  };
+};
+
 const lineValue = (text: string, key: string) =>
   text.split("\n").find((l) => l.toLowerCase().startsWith(`${key.toLowerCase()}:`))?.slice(key.length + 1).trim() ?? "";
 
@@ -75,6 +116,7 @@ export function AddEventDialog({
   open,
   onOpenChange,
   onSave,
+  onSaveMany,
   event,
 }: {
   date: string | null;
@@ -83,6 +125,8 @@ export function AddEventDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onSave: (event: CalendarEvent) => void | Promise<void>;
+  /** Save several events at once (a repeating event). */
+  onSaveMany?: (events: CalendarEvent[]) => void | Promise<void>;
   event?: CalendarEvent | null;
 }) {
   const [form, setForm] = useState(empty);
@@ -97,7 +141,6 @@ export function AddEventDialog({
     const endDate = rangeEnd && rangeEnd > startDate ? rangeEnd : startDate;
     if (event) {
       const times = parseTimes(event.time);
-      const isOnline = /online/i.test(event.location ?? "");
       const category = categoryById[event.category];
       const group = category ? groupOf(category) : "live";
       const desc = event.description ?? "";
@@ -114,9 +157,10 @@ export function AddEventDialog({
         end: times?.end ?? empty.end,
         startDate,
         endDate,
-        locationMode: isOnline ? "online" : "inperson",
-        address: isOnline ? "" : (event.location ?? ""),
-        destination: group === "travel" && !isOnline ? (event.location ?? "") : "",
+        location: event.location ?? "",
+        timeZone: timeZoneOf(event.time),
+        audience: event.audience ?? "all",
+        destination: group === "travel" && !/online/i.test(event.location ?? "") ? (event.location ?? "") : "",
         reason: group === "travel" ? (lineValue(desc, "Why") || desc) : "",
         campaign: group === "marketing" ? desc.split("\n").filter((l) => !/^platforms:/i.test(l)).join("\n").trim() : "",
         platforms:
@@ -133,19 +177,22 @@ export function AddEventDialog({
               : "",
       });
     } else {
-      setForm({ ...empty, startDate, endDate });
+      setForm(withRule({ ...empty, startDate, endDate, repeatUntil: "" }, empty.type));
     }
   }, [open, event, date, rangeEnd]);
 
-  const typeOptions = useMemo(() => getEventTypes(form.group), [form.group]);
+  const typeGroups = useMemo(
+    () =>
+      GROUPS.map((g) => ({ ...g, types: getEventTypes(g.id) })).filter((g) => g.types.length),
+    [],
+  );
+  const repeatList = useMemo(
+    () => (event ? [form.startDate] : repeatDates(form.startDate, form.repeat, form.repeatUntil)),
+    [event, form.startDate, form.repeat, form.repeatUntil],
+  );
   const needsSpeaker =
     form.group === "live" && /deep dive|workshop|masterclass|dale direct/i.test(form.type);
   
-
-  const setGroup = (group: CategoryGroup) => {
-    const first = getEventTypes(group)[0]?.value ?? "";
-    setForm((f) => ({ ...f, group, type: first }));
-  };
 
   const togglePlatform = (p: string) =>
     setForm((f) => ({
@@ -183,7 +230,7 @@ export function AddEventDialog({
     let description = form.description.trim();
 
     if (form.group === "live") {
-      location = form.locationMode === "online" ? "Online" : form.address.trim() || "In-person";
+      location = form.location.trim() || "Online";
     } else if (form.group === "travel") {
       location = form.destination.trim() || form.type;
       description = [
@@ -210,9 +257,14 @@ export function AddEventDialog({
       location = "Internal";
     }
 
+    if (!event && form.repeat !== "none") {
+      if (!form.repeatUntil) return setError("Choose the date the event repeats until.");
+      if (form.repeatUntil < startDate) return setError("The repeat end date must be after the start date.");
+    }
+
     setIsSubmitting(true);
     try {
-      await onSave({
+      const base: CalendarEvent = {
         ...(event ?? {}),
         id: event ? event.id : `custom-${crypto.randomUUID()}`,
         seriesId: event?.seriesId ?? `series-${crypto.randomUUID()}`,
@@ -220,7 +272,12 @@ export function AddEventDialog({
         showIn: form.showIn,
         date: startDate,
         endDate,
-        time: form.group === "travel" ? "All day" : isMarketing ? form.start : `${form.start} – ${form.end}`,
+        time:
+          form.group === "travel"
+            ? "All day"
+            : isMarketing
+              ? form.start
+              : formatTime(form.start, form.end, form.timeZone),
         location,
         category: categoryForType(form.type),
         description: description.slice(0, 1000),
@@ -228,7 +285,23 @@ export function AddEventDialog({
         url: url || undefined,
         actionLabel: "Open destination",
         short: title.toUpperCase(),
-      });
+        audience: form.group === "live" ? form.audience : undefined,
+      };
+      if (event || repeatList.length <= 1) {
+        await onSave(base);
+      } else {
+        // One calendar event per date, each with its own id so it can be edited or removed on its own.
+        const span = endDate ? daysBetween(startDate, endDate) : 0;
+        const all = repeatList.map((d) => ({
+          ...base,
+          id: `custom-${crypto.randomUUID()}`,
+          seriesId: `series-${crypto.randomUUID()}`,
+          date: d,
+          endDate: span ? shiftDate(d, span) : undefined,
+        }));
+        if (onSaveMany) await onSaveMany(all);
+        else for (const e of all) await onSave(e);
+      }
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Saving failed. Please try again.");
@@ -252,50 +325,45 @@ export function AddEventDialog({
               {AUDIENCES.map((id) => <label key={id} className="flex items-center gap-2 text-sm"><Checkbox checked={form.showIn.includes(id)} onCheckedChange={(checked) => setForm((f) => ({ ...f, showIn: checked ? [...f.showIn, id] : f.showIn.filter((v) => v !== id) }))} />{audienceLabel(id)}</label>)}
             </div></div>
             <div className="grid gap-2">
-              <Label>Event category</Label>
-              <Select value={form.group} onValueChange={(v) => setGroup(v as CategoryGroup)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {GROUPS.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      {g.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid gap-2">
               <Label>Event type</Label>
               <Select
-                key={form.group}
                 value={form.type}
                 onValueChange={(v) => {
                   if (!v) return;
                   const emailType = /weekly newsletter|monthly members update/i.test(v);
-                  setForm((f) => ({
-                    ...f,
-                    type: v as EventTypeValue,
-                    platforms:
-                      emailType && !f.platforms.includes("Email")
-                        ? [...f.platforms, "Email"]
-                        : f.platforms,
-                  }));
+                  setForm((f) => {
+                    const next = withRule(f, v as EventTypeValue);
+                    return {
+                      ...next,
+                      platforms:
+                        emailType && !next.platforms.includes("Email")
+                          ? [...next.platforms, "Email"]
+                          : next.platforms,
+                    };
+                  });
                 }}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select event type" />
                 </SelectTrigger>
                 <SelectContent>
-                  {typeOptions.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {t.value}
-                    </SelectItem>
+                  {typeGroups.map((g) => (
+                    <SelectGroup key={g.id}>
+                      <SelectLabel>{g.label}</SelectLabel>
+                      {g.types.map((t) => (
+                        <SelectItem key={t.value} value={t.value}>
+                          {t.value}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>
+              {ruleFor(categoryForType(form.type)) && (
+                <p className="text-[11px] text-muted-foreground">
+                  Time, link, calendars, audience and location are filled in from the event rules. Change anything you need.
+                </p>
+              )}
             </div>
 
             {form.group === "marketing" ? (
@@ -343,6 +411,47 @@ export function AddEventDialog({
 
             )}
 
+            {!event && form.group !== "travel" && (
+              <div className="grid gap-2 rounded-md border p-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-2">
+                    <Label>Repeat</Label>
+                    <Select value={form.repeat} onValueChange={(v) => setForm({ ...form, repeat: v as Repeat })}>
+                      <SelectTrigger aria-label="Repeat">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Doesn't repeat</SelectItem>
+                        <SelectItem value="weekly">Weekly</SelectItem>
+                        <SelectItem value="fortnightly">Every 2 weeks</SelectItem>
+                        <SelectItem value="monthly">{monthlyLabel(form.startDate)}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.repeat !== "none" && (
+                    <div className="grid gap-2">
+                      <Label htmlFor="repeatUntil">Until</Label>
+                      <Input
+                        id="repeatUntil"
+                        type="date"
+                        min={form.startDate}
+                        value={form.repeatUntil}
+                        onChange={(e) => setForm({ ...form, repeatUntil: e.target.value })}
+                      />
+                    </div>
+                  )}
+                </div>
+                {form.repeat !== "none" && form.repeatUntil && (
+                  <p className="text-xs text-muted-foreground">
+                    Adds {repeatList.length} event{repeatList.length === 1 ? "" : "s"}
+                    {repeatList.length > 1 &&
+                      `: ${repeatList.slice(0, 3).map((d) => format(parseISO(d), "EEE d MMM")).join(", ")}${repeatList.length > 3 ? ` … ${format(parseISO(repeatList[repeatList.length - 1]), "EEE d MMM yyyy")}` : ""}`}
+                    {repeatList.length >= MAX_REPEATS && ` (at most ${MAX_REPEATS} at a time)`}. Each can be edited or removed on its own.
+                  </p>
+                )}
+              </div>
+            )}
+
             {form.group !== "ops" && form.group !== "travel" && (
               <div className="grid gap-2">
                 <Label htmlFor="title">Event title / topic (optional)</Label>
@@ -358,37 +467,33 @@ export function AddEventDialog({
 
             {form.group === "live" && (
               <>
-                <div className="grid gap-2">
-                  <Label>Location</Label>
-                  <Select
-                    value={form.locationMode}
-                    onValueChange={(v) =>
-                      setForm({ ...form, locationMode: v as "online" | "inperson" })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="online">Online</SelectItem>
-                      <SelectItem value="inperson">In-person</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {form.locationMode === "inperson" && (
+                <div className="grid grid-cols-2 gap-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="address">Address / venue</Label>
-                    <Textarea
-                      id="address"
-                      rows={2}
+                    <Label htmlFor="location">Location / venue</Label>
+                    <Input
+                      id="location"
                       maxLength={250}
-                      value={form.address}
-                      onChange={(e) => setForm({ ...form, address: e.target.value })}
-                      placeholder="Level 5, 123 Collins St, Melbourne VIC 3000"
+                      value={form.location}
+                      onChange={(e) => setForm({ ...form, location: e.target.value })}
+                      placeholder="Online, or the venue address"
                     />
                   </div>
-                )}
+                  <div className="grid gap-2">
+                    <Label>Audience</Label>
+                    <Select value={form.audience} onValueChange={(v) => setForm({ ...form, audience: v as EventAudience })}>
+                      <SelectTrigger aria-label="Audience">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(AUDIENCE_LABEL) as EventAudience[]).map((a) => (
+                          <SelectItem key={a} value={a}>
+                            {AUDIENCE_LABEL[a]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
 
                 {needsSpeaker && (
                   <div className="grid gap-2">
@@ -543,7 +648,7 @@ export function AddEventDialog({
             )}
 
             {form.group !== "travel" && form.group !== "marketing" && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div className="grid gap-2">
                 <Label htmlFor="start">Start time</Label>
                 <Input
@@ -561,6 +666,22 @@ export function AddEventDialog({
                   value={form.end}
                   onChange={(e) => setForm({ ...form, end: e.target.value })}
                 />
+              </div>
+              <div className="grid gap-2">
+                <Label>Time zone</Label>
+                <Select value={form.timeZone || "none"} onValueChange={(v) => setForm({ ...form, timeZone: (v === "none" ? "" : v) as TimeZoneLabel })}>
+                  <SelectTrigger aria-label="Time zone">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not set</SelectItem>
+                    {TIME_ZONES.map((z) => (
+                      <SelectItem key={z} value={z}>
+                        {z.replace(" time", "")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             )}

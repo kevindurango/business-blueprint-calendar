@@ -230,6 +230,18 @@ export function CalendarDashboard() {
     },
     [addEvent],
   );
+  /** Save a repeating event: one calendar event per date. */
+  const saveEvents = useCallback(
+    async (list: CalendarEvent[]) => {
+      let done = 0;
+      for (const event of list) {
+        if (!(await addEvent(event))) throw new Error(done ? `Saved ${done} of ${list.length} events; the rest could not be saved.` : "Could not save the events.");
+        done += 1;
+      }
+      toast.success(`${done} events saved.`);
+    },
+    [addEvent],
+  );
 
 
 
@@ -846,6 +858,11 @@ export function CalendarDashboard() {
           // the modal open with the data.
           await saveEvent(event);
           setSelectedDay(event.date);
+          setSelectedEvent(null);
+        }}
+        onSaveMany={async (list) => {
+          await saveEvents(list);
+          setSelectedDay(list[0]?.date ?? null);
           setSelectedEvent(null);
         }}
 
