@@ -4,6 +4,7 @@ import { AllColors, ColorChip } from "@/components/CalendarColorControls";
 import { PDF_HIDE_CLASS, exportElementToPdf, pdfFileName } from "@/lib/export-pdf";
 import { exportCalendarToDocx } from "@/lib/export-docx";
 import { PLANNER_COLS, labelStartsOn, runLength } from "@/lib/year-planner";
+import { cityLabel, sortDay } from "@/lib/day-order";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -274,6 +275,8 @@ export function CalendarDashboard() {
         map[d] = [...(map[d] ?? []), e];
       }
     }
+    // Stack each day by time: multi-day and all-day events first, then morning before afternoon.
+    for (const d of Object.keys(map)) map[d] = sortDay(map[d]);
     return map;
   }, [customEvents, deletedIds]);
   const byDate = useMemo<ByDate>(() => Object.fromEntries(Object.entries(allByDate).map(([d, list]) => [d, list.filter((e) => visibleIn(e, calendarView) && !hidden.has(colorIdOn(e, d, calendarView)))]).filter(([, list]) => list.length)), [allByDate, calendarView, hidden]);
@@ -1253,6 +1256,14 @@ function MonthGrid({
 
 const COLS = PLANNER_COLS;
 
+/** The most events on any day an event's label spans (in this month row). */
+function busiest(e: CalendarEvent, byDate: ByDate, year: number, month: number, day: number, total: number) {
+  const run = runLength(e, byDate, year, month, day, total);
+  let most = 1;
+  for (let d = day; d < day + run; d++) most = Math.max(most, (byDate[isoOf(year, month, d)] ?? []).length);
+  return most;
+}
+
 /** Wall-planner style annual view: one row per month, days aligned by weekday. */
 function YearPlanner({
   year,
@@ -1333,7 +1344,11 @@ function YearPlanner({
                     role="button"
                     tabIndex={0}
                     data-drop-date={k}
-                    style={primary ? { touchAction: "none" } : undefined}
+                    style={{
+                      ...(primary ? { touchAction: "none" as const } : {}),
+                      // Room for every band's label when a day is busy.
+                      ...(list.length > 3 ? { minHeight: 16 + list.length * 14 } : {}),
+                    }}
                     onPointerDown={(ev) => primary && onDragStart(ev, primary, k)}
                     onClick={() => {
                       if (justDragged()) return;
@@ -1366,28 +1381,45 @@ function YearPlanner({
                         const cat =
                           categoryById[categoryOn(e, k)] ?? categoryById[e.category];
                         const starts = teamKindOf(e) ? day === 1 || !(byDate[isoOf(year, m, day - 1)] ?? []).some((other) => seriesIdOf(other) === seriesIdOf(e)) : labelStartsOn(e, byDate, year, m, day);
+                        const city = !starts ? cityLabel(e) : null;
+                        const ink = teamKindOf(e) ? "inherit" : cat?.text === "light" ? "oklch(0.99 0 0)" : "oklch(0.22 0.03 220)";
                         return (
                           <span
                             key={e.id}
-                            className={`relative block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
+                            // The first band also sits behind the day number, so it gets that extra height and every
+                            // band keeps room for its own label.
+                            className={`${i === 0 ? "pt-4" : "relative"} block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
                             style={{ backgroundColor: teamKindOf(e) ? undefined : colorOn(e, k) }}
                           >
                             {starts && (
                               <span
-                                className="pointer-events-none absolute left-0 top-0 z-10 flex h-full items-center justify-center whitespace-nowrap px-0.5 text-[8px] font-semibold uppercase leading-[10px] tracking-wide"
-                                style={{
-                                  width: `calc(${runLength(e, byDate, year, m, day, total)} * 100%)`,
-                                  paddingTop: i === 0 ? "0.9rem" : undefined,
-                                  color:
-                                    teamKindOf(e) ? "inherit" : cat?.text === "light"
-                                      ? "oklch(0.99 0 0)"
-                                      : "oklch(0.22 0.03 220)",
-                                }}
+                                className="pointer-events-none absolute left-0 z-10 flex items-center justify-center overflow-hidden whitespace-nowrap px-0.5 text-[8px] font-semibold uppercase leading-[10px] tracking-wide"
+                                style={
+                                  i === 0
+                                    ? // Measured against the whole cell: below the day number, and as tall as this
+                                      // event's band on the busiest day it covers, so it stays in its colour every day.
+                                      {
+                                        top: "1rem",
+                                        height: `calc((100% - 1rem) / ${busiest(e, byDate, year, m, day, total)})`,
+                                        width: `calc(${runLength(e, byDate, year, m, day, total)} * (100% + 1px))`,
+                                        color: ink,
+                                      }
+                                    : { top: 0, bottom: 0, width: `calc(${runLength(e, byDate, year, m, day, total)} * 100%)`, color: ink }
+                                }
                               >
-                                <span className={`block w-full whitespace-nowrap text-center ${teamKindOf(e) ? "overflow-hidden normal-case" : ""}`}>
+                                {/* centred, and cut off with "…" rather than spilling out */}
+                                <span className={`block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center ${teamKindOf(e) ? "normal-case" : ""}`}>
                                   {teamKindOf(e) ? <TeamFirstName event={e} /> : e.short}
                                 </span>
 
+                              </span>
+                            )}
+                            {city && (
+                              <span
+                                className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center overflow-hidden px-px text-[8px] font-semibold leading-[10px]"
+                                style={i === 0 ? { top: "1rem", height: `calc((100% - 1rem) / ${list.length})`, color: ink } : { top: 0, bottom: 0, color: ink }}
+                              >
+                                <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center">{city}</span>
                               </span>
                             )}
                           </span>
