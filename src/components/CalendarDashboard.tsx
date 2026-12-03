@@ -88,7 +88,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { CategoryDot, EventDetail } from "@/components/EventDetail";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { eventBadgeLabel, eventPreviewLabel } from "@/lib/event-presentation";
-import { CALENDAR_VIEWS, canManageTeam, eventAudienceHint, isAbsence, teamKindOf, teamLabel, visibleIn, type CalendarView } from "@/lib/calendar-views";
+import { CALENDAR_VIEWS, canManageTeam, eventAudienceHint, isAbsence, isPrincipalTravel, teamKindOf, teamLabel, visibleIn, type CalendarView } from "@/lib/calendar-views";
 import { CalendarAudienceTags } from "@/components/CalendarAudienceTags";
 import { PendingApprovals } from "@/components/PendingApprovals";
 import { TeamEntryDialog } from "@/components/TeamEntryDialog";
@@ -266,6 +266,8 @@ export function CalendarDashboard() {
   }, [customEvents, deletedIds]);
   const byDate = useMemo<ByDate>(() => Object.fromEntries(Object.entries(allByDate).map(([d, list]) => [d, list.filter((e) => visibleIn(e, calendarView) && !hidden.has(colorIdOn(e, d, calendarView)))]).filter(([, list]) => list.length)), [allByDate, calendarView, hidden]);
   const absences = useMemo<ByDate>(() => calendarView === "master" ? Object.fromEntries(Object.entries(allByDate).map(([d, list]) => [d, list.filter((e) => isAbsence(e) && !hidden.has(categoryOn(e, d)))]).filter(([, list]) => list.length)) : {}, [allByDate, calendarView, hidden]);
+  // Dale's and Dean's travel: a black line across the days on the Master calendar, like the printed planner.
+  const travelLines = useMemo<ByDate>(() => calendarView === "master" ? Object.fromEntries(Object.entries(allByDate).map(([d, list]) => [d, list.filter((e) => isPrincipalTravel(e) && !hidden.has(categoryOn(e, d)))]).filter(([, list]) => list.length)) : {}, [allByDate, calendarView, hidden]);
 
 
   const toggleCategory = (id: string) =>
@@ -276,10 +278,10 @@ export function CalendarDashboard() {
       return next;
     });
 
-  const dayEvents = selectedDay ? [...(byDate[selectedDay] ?? []), ...(absences[selectedDay] ?? [])] : [];
+  const dayEvents = selectedDay ? [...(byDate[selectedDay] ?? []), ...(absences[selectedDay] ?? []), ...(travelLines[selectedDay] ?? [])] : [];
 
   const openDay = (dayKey: string) => {
-    if (!byDate[dayKey]?.length && !absences[dayKey]?.length) {
+    if (!byDate[dayKey]?.length && !absences[dayKey]?.length && !travelLines[dayKey]?.length) {
       // Empty day: only editors get the quick "add event" dialog.
       if (calendarView === "team" && user && isTeamMember) setTeamEntry({ date: dayKey, event: null });
       else if (canEdit) setAddDate(dayKey);
@@ -577,6 +579,7 @@ export function CalendarDashboard() {
               month={cursor}
               byDate={byDate}
               absences={absences}
+              travelLines={travelLines}
               onSelect={openDay}
               onSelectEvent={(e, d) => {
                 setSelectedDay(d);
@@ -589,6 +592,7 @@ export function CalendarDashboard() {
               month={cursor}
               byDate={byDate}
               absences={absences}
+              travelLines={travelLines}
               onSelect={openDay}
               onSelectEvent={(e, d) => {
                 setSelectedDay(d);
@@ -602,6 +606,7 @@ export function CalendarDashboard() {
             year={cursor.getFullYear()}
             byDate={byDate}
             absences={absences}
+            travelLines={travelLines}
             onSelectDay={openDay}
             onSelectMonth={goToMonth}
             {...dragProps}
@@ -984,6 +989,8 @@ export function CalendarDashboard() {
 
 interface DragProps {
   absences: ByDate;
+  /** Dale's and Dean's travel (Master calendar only). */
+  travelLines?: ByDate;
   dropTarget: string | null;
   onDragStart: (e: React.PointerEvent, event: CalendarEvent, from: string) => void;
   onKeyboardMove: (event: CalendarEvent, from: string) => void;
@@ -995,6 +1002,7 @@ function AgendaView({
   month,
   byDate,
   absences,
+  travelLines = {},
   onSelect,
   onSelectEvent,
   dropTarget,
@@ -1008,7 +1016,7 @@ function AgendaView({
   onSelectEvent: (e: CalendarEvent, date: string) => void;
 } & DragProps) {
   const days = eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) }).filter(
-    (d) => (byDate[key(d)] ?? []).length > 0 || (absences[key(d)] ?? []).length > 0,
+    (d) => (byDate[key(d)] ?? []).length > 0 || (absences[key(d)] ?? []).length > 0 || (travelLines[key(d)] ?? []).length > 0,
   );
 
   if (days.length === 0) {
@@ -1042,7 +1050,8 @@ function AgendaView({
                     : "border-border/70"
               }`}
             >
-              <span title={(absences[k] ?? []).map(teamLabel).join(" · ")} className={`flex w-11 shrink-0 flex-col items-center rounded-lg bg-secondary py-1.5 ${absences[k]?.length ? "absence-circle" : ""}`}>
+              <span title={[...(absences[k] ?? []), ...(travelLines[k] ?? [])].map(teamLabel).join(" · ")} className={`relative flex w-11 shrink-0 flex-col items-center rounded-lg bg-secondary py-1.5 ${absences[k]?.length ? "absence-circle" : ""}`}>
+                {travelLines[k]?.length ? <span aria-hidden className="pointer-events-none absolute inset-x-1 top-1/2 h-0.5 bg-foreground" /> : null}
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   {format(day, "EEE")}
                 </span>
@@ -1102,6 +1111,7 @@ function MonthGrid({
   month,
   byDate,
   absences,
+  travelLines = {},
   onSelect,
   onSelectEvent,
   dropTarget,
@@ -1156,8 +1166,11 @@ function MonthGrid({
                     : "border-border/70 bg-surface hover:-translate-y-0.5 hover:border-primary/40"
               }`}
             >
+              {travelLines[k]?.length ? (
+                <span aria-hidden className="pointer-events-none absolute -inset-x-1 top-8 z-10 h-0.5 bg-foreground sm:top-9" />
+              ) : null}
               <span
-                title={(absences[k] ?? []).map(teamLabel).join(" · ")}
+                title={[...(absences[k] ?? []), ...(travelLines[k] ?? [])].map(teamLabel).join(" · ")}
                 className={`grid size-6 place-items-center rounded-full text-xs font-semibold sm:text-sm ${
                   isToday(day) ? "bg-primary text-primary-foreground" : ""
                 } ${absences[k]?.length ? "absence-circle" : ""}`}
@@ -1228,6 +1241,7 @@ function YearPlanner({
   year,
   byDate,
   absences,
+  travelLines = {},
   onSelectDay,
   onSelectMonth,
   dropTarget,
@@ -1317,7 +1331,7 @@ function YearPlanner({
                         onKeyboardMove(primary, k);
                       }
                     }}
-                    title={[...list.map((e) => teamKindOf(e) ? teamDetailsHint(e) : eventAudienceHint(e)), ...(absences[k] ?? []).map(teamLabel)].join(" · ")}
+                    title={[...list.map((e) => teamKindOf(e) ? teamDetailsHint(e) : eventAudienceHint(e)), ...(absences[k] ?? []).map(teamLabel), ...(travelLines[k] ?? []).map(teamLabel)].join(" · ")}
                     className={`relative flex min-h-16 flex-col border-l border-border/50 text-left align-top transition-colors first:border-l-0 hover:bg-secondary/70 ${
                       primary ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
                     } ${
@@ -1364,6 +1378,10 @@ function YearPlanner({
                       })}
 
                     </span>
+
+                    {travelLines[k]?.length ? (
+                      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-[44%] z-20 h-0.5 bg-foreground" />
+                    ) : null}
 
                     {isTarget && (
                       <span className="pointer-events-none absolute inset-0 bg-primary/25" />

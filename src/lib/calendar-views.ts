@@ -29,8 +29,20 @@ export const eventAudienceHint = (event: CalendarEvent): string => {
   const audiences = showInOf(event).map(audienceLabel);
   return `${label} · Shows in: ${audiences.length ? audiences.join(", ") : "Master only"}`;
 };
+/** Dale's and Dean's travel: drawn on the Master calendar as a black line across the days (like the printed
+ *  planner), not as an absence circle. Recognised by its type, or by the person's first name. */
+const PRINCIPAL_TRAVEL = ["daletravel", "deantravel"];
+const PRINCIPALS = ["dale", "dean"];
+export const isPrincipalTravel = (event: CalendarEvent) => {
+  if (teamKindOf(event) !== "travel") return false;
+  if (PRINCIPAL_TRAVEL.includes(event.category)) return true;
+  const first = (event.personName || event.title || "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  return PRINCIPALS.includes(first);
+};
+/** Team members' approved leave and travel: an absence circle on the Master calendar. */
 export const isAbsence = (event: CalendarEvent) => {
   const kind = teamKindOf(event);
+  if (isPrincipalTravel(event)) return false;
   return kind === "travel" || (kind === "leave" && (event.leaveStatus ?? "approved") === "approved");
 };
 export function visibleIn(event: CalendarEvent, view: CalendarView): boolean {
