@@ -1051,7 +1051,7 @@ function AgendaView({
               }`}
             >
               <span title={[...(absences[k] ?? []), ...(travelLines[k] ?? [])].map(teamLabel).join(" · ")} className={`relative flex w-11 shrink-0 flex-col items-center rounded-lg bg-secondary py-1.5 ${absences[k]?.length ? "absence-circle" : ""}`}>
-                {travelLines[k]?.length ? <span aria-hidden className="pointer-events-none absolute inset-x-1 top-1/2 h-0.5 bg-foreground" /> : null}
+                {travelLines[k]?.length ? <PrincipalTravelMark className="inset-x-2" bottom="bottom-1" /> : null}
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   {format(day, "EEE")}
                 </span>
@@ -1167,7 +1167,7 @@ function MonthGrid({
               }`}
             >
               {travelLines[k]?.length ? (
-                <span aria-hidden className="pointer-events-none absolute -inset-x-1 top-8 z-10 h-0.5 bg-foreground sm:top-9" />
+                <PrincipalTravelMark className="inset-x-2 sm:inset-x-3" />
               ) : null}
               <span
                 title={[...(absences[k] ?? []), ...(travelLines[k] ?? [])].map(teamLabel).join(" · ")}
@@ -1380,7 +1380,7 @@ function YearPlanner({
                     </span>
 
                     {travelLines[k]?.length ? (
-                      <span aria-hidden className="pointer-events-none absolute inset-x-0 top-[44%] z-20 h-0.5 bg-foreground" />
+                      <PrincipalTravelMark className="-left-px right-0" />
                     ) : null}
 
                     {isTarget && (
@@ -1416,4 +1416,12 @@ function YearPlanner({
       </div>
     </div>
   );
+}
+
+
+// ---- Dale's and Dean's travel ----
+/** A thin dark strip along the bottom of each day Dale or Dean is away (Master calendar). Whole pixels, so it
+ *  draws the same thickness everywhere, and it sits below the event colours instead of crossing them. */
+function PrincipalTravelMark({ className = "", bottom = "bottom-0" }: { className?: string; bottom?: string }) {
+  return <span aria-hidden className={`pointer-events-none absolute z-20 h-[2px] bg-foreground ${bottom} ${className}`} />;
 }
