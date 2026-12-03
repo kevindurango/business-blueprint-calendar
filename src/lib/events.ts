@@ -23,24 +23,78 @@ export const groupOf = (c: EventCategory): CategoryGroup => c.group ?? "live";
 
 export const categories: EventCategory[] = [
   { id: "deepdive", label: "Deep Dive", color: "#941651", text: "light", group: "live" },
-  { id: "blueprint", label: "Business Blueprint (Platinum & Gold)", color: "#2571AC", text: "light", group: "live" },
-  { id: "masterclass", label: "Masterclass Days (Platinum Only)", color: "#606060", text: "light", group: "live" },
-  { id: "roundtable", label: "Round Table Days (Platinum Only)", color: "#AAAAAA", text: "dark", group: "live" },
-  { id: "onlineroundtable", label: "Online Round Table Day (Platinum Only)", color: "#E7E8E7", text: "dark", group: "live" },
+  {
+    id: "blueprint",
+    label: "Business Blueprint (Platinum & Gold)",
+    color: "#2571AC",
+    text: "light",
+    group: "live",
+  },
+  {
+    id: "masterclass",
+    label: "Masterclass Days (Platinum Only)",
+    color: "#606060",
+    text: "light",
+    group: "live",
+  },
+  {
+    id: "roundtable",
+    label: "Round Table Days (Platinum Only)",
+    color: "#AAAAAA",
+    text: "dark",
+    group: "live",
+  },
+  {
+    id: "onlineroundtable",
+    label: "Online Round Table Day (Platinum Only)",
+    color: "#E7E8E7",
+    text: "dark",
+    group: "live",
+  },
   { id: "conference", label: "Int'l Conference", color: "#FF2F92", text: "light", group: "live" },
   { id: "workshop", label: "Workshop Wednesday", color: "#0433FF", text: "light", group: "live" },
-  { id: "marketingmonday", label: "Marketing Monday", color: "#7B3FE4", text: "light", group: "live" },
+  {
+    id: "marketingmonday",
+    label: "Marketing Monday",
+    color: "#7B3FE4",
+    text: "light",
+    group: "live",
+  },
   { id: "funwithai", label: "Fun with AI Friday", color: "#00B4D8", text: "dark", group: "live" },
   { id: "ai", label: "AI Monthly", color: "#009193", text: "light", group: "live" },
-  { id: "dale", label: "Dale Direct (Platinum Only)", color: "#FEA800", text: "dark", group: "live" },
-  { id: "wealth", label: "Wealth Building Summit $$$", color: "#74B943", text: "dark", group: "live" },
-  { id: "igrow", label: "iGROW in the Philippines", color: "#FF5C00", text: "light", group: "live" },
+  {
+    id: "dale",
+    label: "Dale Direct (Platinum Only)",
+    color: "#FEA800",
+    text: "dark",
+    group: "live",
+  },
+  {
+    id: "wealth",
+    label: "Wealth Building Summit $$$",
+    color: "#74B943",
+    text: "dark",
+    group: "live",
+  },
+  {
+    id: "igrow",
+    label: "iGROW in the Philippines",
+    color: "#FF5C00",
+    text: "light",
+    group: "live",
+  },
   { id: "charity", label: "BB Charity Bike Ride", color: "#531B93", text: "light", group: "live" },
   { id: "ateam", label: "A-Team Meetings", color: "#EEBCB4", text: "dark", group: "live" },
   { id: "workweek", label: "Work Week @ WrkPod", color: "#00D7A7", text: "dark", group: "live" },
   { id: "scool", label: "BIG S'Cool Walk", color: "#76D6FF", text: "dark", group: "live" },
   { id: "masters", label: "Masters Retreat", color: "#EE9622", text: "dark", group: "live" },
-  { id: "holiday", label: "Main Public Holiday (AU)", color: "#FFFB00", text: "dark", group: "live" },
+  {
+    id: "holiday",
+    label: "Main Public Holiday (AU)",
+    color: "#FFFB00",
+    text: "dark",
+    group: "live",
+  },
   { id: "nzevents", label: "NZ Events", color: "#578726", text: "light", group: "live" },
   { id: "ausevents", label: "AUS Events", color: "#D4FB79", text: "dark", group: "live" },
   { id: "fasttrack", label: "Fast Track", color: "#9D45B8", text: "light", group: "live" },
@@ -49,7 +103,13 @@ export const categories: EventCategory[] = [
   { id: "tour", label: "Tour", color: "#1B7F79", text: "light", group: "live" },
   { id: "xmas", label: "XMAS", color: "#C1121F", text: "light", group: "live" },
   { id: "onebrain", label: "1Brain Launch", color: "#4C1D95", text: "light", group: "live" },
-  { id: "mastersbalesin", label: "Masters Retreat Balesin", color: "#F4A261", text: "dark", group: "live" },
+  {
+    id: "mastersbalesin",
+    label: "Masters Retreat Balesin",
+    color: "#F4A261",
+    text: "dark",
+    group: "live",
+  },
   { id: "adventureclub", label: "Adventure Club", color: "#0E7490", text: "light", group: "live" },
   // Travel & availability
   { id: "daletravel", label: "Dale Travel", color: "#8D6E63", text: "light", group: "travel" },
@@ -60,18 +120,52 @@ export const categories: EventCategory[] = [
   { id: "teamonleave", label: "Team on Leave", color: "#A1887F", text: "light", group: "travel" },
   { id: "teamtravel", label: "Travel", color: "#1B7F79", text: "light", group: "travel" },
   // Marketing & launches
-  { id: "marketingcampaign", label: "Marketing Campaign", color: "#E91E63", text: "light", group: "marketing" },
-  { id: "productlaunch", label: "Product Launch", color: "#7C3AED", text: "light", group: "marketing" },
+  {
+    id: "marketingcampaign",
+    label: "Marketing Campaign",
+    color: "#E91E63",
+    text: "light",
+    group: "marketing",
+  },
+  {
+    id: "productlaunch",
+    label: "Product Launch",
+    color: "#7C3AED",
+    text: "light",
+    group: "marketing",
+  },
   { id: "fbads", label: "FB Ads Window", color: "#1877F2", text: "light", group: "marketing" },
-  { id: "weeklynewsletter", label: "Weekly Newsletter", color: "#0E9F6E", text: "light", group: "marketing" },
-  { id: "membersupdate", label: "Monthly Members Update", color: "#0BA5C0", text: "light", group: "marketing" },
+  {
+    id: "weeklynewsletter",
+    label: "Weekly Newsletter",
+    color: "#0E9F6E",
+    text: "light",
+    group: "marketing",
+  },
+  {
+    id: "membersupdate",
+    label: "Monthly Members Update",
+    color: "#0BA5C0",
+    text: "light",
+    group: "marketing",
+  },
   // Internal operations
-  { id: "internalmeeting", label: "Internal Meeting", color: "#90A4AE", text: "dark", group: "ops" },
-  { id: "bigteammeeting", label: "Big Team Meeting", color: "#37474F", text: "light", group: "ops" },
+  {
+    id: "internalmeeting",
+    label: "Internal Meeting",
+    color: "#90A4AE",
+    text: "dark",
+    group: "ops",
+  },
+  {
+    id: "bigteammeeting",
+    label: "Big Team Meeting",
+    color: "#37474F",
+    text: "light",
+    group: "ops",
+  },
   { id: "quarterlyfocus", label: "Quarterly Focus", color: "#00897B", text: "light", group: "ops" },
 ];
-
-
 
 export const categoryById = Object.fromEntries(categories.map((c) => [c.id, c])) as Record<
   string,
@@ -128,9 +222,7 @@ export const seriesIdOf = (event: Pick<CalendarEvent, "id" | "seriesId">) =>
 const daysBetween = (from: string, to: string) => {
   const [y1, m1, d1] = from.split("-").map(Number);
   const [y2, m2, d2] = to.split("-").map(Number);
-  return Math.round(
-    (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000,
-  );
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
 };
 
 /** Category id for an event on a specific calendar day (honours per-day overrides). */
@@ -143,10 +235,6 @@ export function categoryOn(event: CalendarEvent, iso: string) {
 /** Hex colour for an event on a specific calendar day. */
 export const colorOn = (event: CalendarEvent, iso: string) =>
   categoryById[categoryOn(event, iso)]?.color ?? categoryById[event.category]?.color;
-
-
-
-
 
 const deepDives: [string, string][] = [
   ["2026-01-14", "January"],
@@ -203,7 +291,7 @@ export const events: CalendarEvent[] = [
     id: "dale-jan",
     title: "Dale Direct",
     date: "2026-01-21",
-    time: "1:00pm AEST",
+    time: "14:00 – 15:00 (Sydney time)",
     location: "Online — Platinum only",
     category: "dale",
     description: "Direct Q&A session with Dale for Platinum members.",
@@ -212,7 +300,7 @@ export const events: CalendarEvent[] = [
     id: "dale-feb",
     title: "Dale Direct",
     date: "2026-02-18",
-    time: "1:00pm AEST",
+    time: "14:00 – 15:00 (Sydney time)",
     location: "Online — Platinum only",
     category: "dale",
     description: "Direct Q&A session with Dale for Platinum members.",
@@ -227,7 +315,8 @@ export const events: CalendarEvent[] = [
     category: "masterclass",
     dayCategories: ["masterclass", "blueprint", "blueprint", "roundtable"],
     short: "CONFERENCE In-Person",
-    description: "Four-day in-person conference: Masterclass days, Round Table and member sessions.",
+    description:
+      "Four-day in-person conference: Masterclass days, Round Table and member sessions.",
   },
   {
     id: "conf-fiji",
@@ -372,16 +461,26 @@ export const events: CalendarEvent[] = [
 
   // --- Additional dates transcribed from the 2026 wall planner ---
   ...[
-    "2026-02-03", "2026-02-05",
-    "2026-03-03", "2026-03-05",
-    "2026-04-07", "2026-04-09",
-    "2026-05-05", "2026-05-07",
-    "2026-07-07", "2026-07-09",
-    "2026-08-04", "2026-08-06",
-    "2026-09-08", "2026-09-10",
-    "2026-10-06", "2026-10-08",
-    "2026-11-03", "2026-11-05",
-    "2026-12-08", "2026-12-10",
+    "2026-02-03",
+    "2026-02-05",
+    "2026-03-03",
+    "2026-03-05",
+    "2026-04-07",
+    "2026-04-09",
+    "2026-05-05",
+    "2026-05-07",
+    "2026-07-07",
+    "2026-07-09",
+    "2026-08-04",
+    "2026-08-06",
+    "2026-09-08",
+    "2026-09-10",
+    "2026-10-06",
+    "2026-10-08",
+    "2026-11-03",
+    "2026-11-05",
+    "2026-12-08",
+    "2026-12-10",
   ].map<CalendarEvent>((date) => ({
     id: `ateam-${date}`,
     title: "A-Team Meeting",
@@ -445,7 +544,7 @@ export const events: CalendarEvent[] = [
     id: `dale-${date}`,
     title: "Dale Direct",
     date,
-    time: "1:00pm AEST",
+    time: "14:00 – 15:00 (Sydney time)",
     location: "Online — Platinum only",
     category: "dale",
     description: "Direct Q&A session with Dale for Platinum members.",
@@ -491,7 +590,6 @@ export const events: CalendarEvent[] = [
 for (const e of events) {
   if (!e.audience && !e.dayCategories) e.audience = ruleFor(e.category)?.audience;
 }
-
 
 const addDays = (iso: string, n: number) => {
   const [y, m, d] = iso.split("-").map(Number);

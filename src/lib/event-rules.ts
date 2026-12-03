@@ -63,7 +63,7 @@ export const EVENT_RULES: Record<string, EventRule> = {
   },
   dale: {
     start: "14:00",
-    end: "15:30",
+    end: "15:00",
     timeZone: "Sydney time",
     url: "https://zoomwithdale.com",
     showIn: ALL_CALENDARS,
