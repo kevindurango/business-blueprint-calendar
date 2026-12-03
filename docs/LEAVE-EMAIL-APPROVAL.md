@@ -19,7 +19,9 @@ The n8n workflow is `n8n-leave-approval.json` (stored in bb-hub under
 
 ## How it fits together
 
-1. **Supabase database webhook** on `custom_events` calls the n8n webhook on every insert or update.
+1. **A database trigger** on `custom_events` (`db/migrations/20261208_01_leave_webhook.sql`) posts every new or
+   changed leave entry to the n8n webhook, in the same format as a Supabase database webhook. It uses the `pg_net`
+   extension (the SQL turns it on); the n8n address and secret are kept in the locked `app_webhooks` table.
 2. **n8n** keeps only new or re-dated **pending leave** and emails the reviewers from a Gmail account. The subject
    carries a reference, e.g. `[Leave custom-1234…]`.
 3. **n8n checks that Gmail inbox every minute** for replies that have the reference and come **from a reviewer's
@@ -49,11 +51,12 @@ The n8n Code nodes have the same list (`APPROVERS`). Keep both in step.
 4. **Settings:** in the Code nodes *New leave to approve?* and *Read reviewer reply*, set `CALENDAR_URL` to the
    Vercel address, and check `APPROVERS`.
 5. **Activate** the workflow and copy the webhook's **Production URL**.
-6. **Supabase → Database → Webhooks → Create a new hook:** table `custom_events`, events **Insert** and **Update**,
-   type HTTP Request, method POST, URL = the n8n Production URL, and an HTTP header with the same name and value as
-   the Header Auth credential from step 3.
-7. **Test:** submit a short leave request in the Team calendar, reply "Approved" from a reviewer's mailbox, and check
-   the calendar within a couple of minutes.
+6. **Connect the database to n8n:** run `db/migrations/20261208_01_leave_webhook.sql` in Supabase → SQL Editor,
+   then run its step 2 (the `INSERT INTO public.app_webhooks …` lines) with the n8n Production URL and the same header
+   name and value as the Header Auth credential from step 3. If you made a webhook under Database → Webhooks before,
+   delete it, or each request is sent twice.
+7. **Test:** submit a short leave request in the Team calendar. The SQL's step 3 shows n8n's answer (200 = received)
+   and any error. Then reply "Approved" from a reviewer's mailbox and check the calendar within a couple of minutes.
 
 ## Notes
 
