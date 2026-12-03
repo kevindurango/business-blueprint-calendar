@@ -1344,11 +1344,7 @@ function YearPlanner({
                     role="button"
                     tabIndex={0}
                     data-drop-date={k}
-                    style={{
-                      ...(primary ? { touchAction: "none" as const } : {}),
-                      // Bands are equal; on busy days the cell grows so each band still has room for its label.
-                      ...(list.length > 2 ? { minHeight: list.length * 26 } : {}),
-                    }}
+                    style={primary ? { touchAction: "none" } : undefined}
                     onPointerDown={(ev) => primary && onDragStart(ev, primary, k)}
                     onClick={() => {
                       if (justDragged()) return;
@@ -1393,14 +1389,14 @@ function YearPlanner({
                           >
                             {starts && (
                               <span
-                                className="pointer-events-none absolute left-0 z-10 flex items-center justify-center overflow-hidden whitespace-nowrap px-0.5 text-[8px] font-semibold uppercase leading-[10px] tracking-wide"
+                                className="pointer-events-none absolute left-0 z-10 flex items-center justify-center overflow-hidden whitespace-nowrap px-0.5 text-[8px] font-semibold uppercase leading-[9px] tracking-wide"
                                 style={
                                   i === 0
                                     ? // Measured against the whole cell: below the day number, and as tall as this
                                       // event's band on the busiest day it covers, so it stays in its colour every day.
                                       {
-                                        top: "1rem",
-                                        height: `calc(100% / ${busiest(e, byDate, year, m, day, total)} - 1rem)`,
+                                        top: "0.75rem",
+                                        height: `max(9px, calc(100% / ${busiest(e, byDate, year, m, day, total)} - 0.75rem))`,
                                         width: `calc(${runLength(e, byDate, year, m, day, total)} * (100% + 1px))`,
                                         color: ink,
                                       }
@@ -1416,8 +1412,8 @@ function YearPlanner({
                             )}
                             {city && (
                               <span
-                                className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center overflow-hidden px-px text-[8px] font-semibold leading-[10px]"
-                                style={i === 0 ? { top: "1rem", height: `calc(100% / ${list.length} - 1rem)`, color: ink } : { top: 0, bottom: 0, color: ink }}
+                                className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center overflow-hidden px-px text-[8px] font-semibold leading-[9px]"
+                                style={i === 0 ? { top: "0.75rem", height: `max(9px, calc(100% / ${list.length} - 0.75rem))`, color: ink } : { top: 0, bottom: 0, color: ink }}
                               >
                                 <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center">{city}</span>
                               </span>
