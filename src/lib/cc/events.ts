@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { categoryById, events as builtInEvents, groupOf } from "@/lib/events";
-import { addDays, fmtDate, today } from "./dates";
+import { addDays, fmtDate, toWeekday, today } from "./dates";
+import { avoidLeave, type LeaveByPerson, type LeaveMove, type LeaveRow } from "./schedule";
 import type { Project, Task } from "./types";
 
 const db = supabase as unknown as SupabaseClient;
@@ -250,13 +251,14 @@ export function roleHolder(info: RoleInfo | undefined, role: Role | null): strin
 }
 
 async function loadEventData() {
-  const [calendar, ref, types, drafts, roles, stepRoles] = await Promise.all([
+  const [calendar, ref, types, drafts, roles, stepRoles, leave] = await Promise.all([
     loadCalendarEvents(),
     db.from("cc_settings").select("value").eq("key", "eventref").maybeSingle(),
     db.from("cc_settings").select("value").eq("key", "eventtypes").maybeSingle(),
     db.from("cc_event_drafts").select("*"),
     db.from("cc_roles").select("*").order("sort").order("title"),
     db.from("cc_step_roles").select("workflow,step_id,role_id"),
+    db.rpc("cc_approved_leave"),
   ]);
   if (ref.error) throw new Error(ref.error.message);
   const t = (types.data?.value ?? {}) as Partial<EventSettings>;
@@ -268,6 +270,8 @@ async function loadEventData() {
     // Empty until the roles migration has run.
     roles: (roles.data ?? []) as Role[],
     stepRoles: (stepRoles.data ?? []) as StepRole[],
+    // Approved leave from the team calendar (empty until the leave migration has run).
+    leave: (leave.error ? [] : (leave.data ?? [])) as LeaveRow[],
   };
 }
 
@@ -278,12 +282,12 @@ export function roleInfo(
   return { roles: data.roles, stepRoles: data.stepRoles, activePeople: new Set(activePeople) };
 }
 
-/** Upcoming calendar events with a workflow that have no draft or project yet (newest work first). */
+/** Upcoming calendar events with a workflow that have no project yet (soonest first). */
 export function eventsWaiting(data: EventData, roles: RoleInfo, horizonDays = 180): Proposal[] {
   if (!data.ref) return [];
   const now = today();
   const until = addDays(now, horizonDays);
-  const seen = new Set(data.drafts.map((d) => d.key));
+  const seen = new Set(data.drafts.filter((d) => d.status === "approved").map((d) => d.key));
   const out: Proposal[] = [];
   for (const e of data.calendar) {
     if (e.start < now || e.start > until) continue;
@@ -329,7 +333,8 @@ export interface ProposedTask {
   flag: string;
   gate: string;
   past: boolean;
-  weekend: boolean;
+  /** The rule's date when it fell on a weekend and was moved back to the Friday. */
+  weekendFrom: string | null;
 }
 export interface ProposedStage {
   name: string;
@@ -353,13 +358,33 @@ export interface Proposal {
   leadConflict: boolean;
 }
 
-const isWeekend = (d: string) => {
-  const day = new Date(d + "T00:00:00Z").getUTCDay();
-  return day === 0 || day === 6;
-};
+/** Steps done on the event itself ("on the day", 0 days before/after) stay on the event's date. */
+export const isEventDay = (when: WhenRule) =>
+  when.k === "day" || ((when.k === "before" || when.k === "after") && !when.d);
 
-/** A step's due date for a session (or the first session for once-off stages). */
+/** A step's due date for a session: the rule's date, moved back to the Friday when it falls on a weekend
+ *  (work is scheduled Monday to Friday). Steps on the event day itself keep the event's date. */
 export function dueFor(
+  when: WhenRule,
+  session: { start: string; end: string | null },
+  first: string,
+): string | null {
+  const d = ruleDate(when, session, first);
+  return d && !isEventDay(when) ? toWeekday(d) : d;
+}
+
+/** Bring a task's deadline forward when its assignee is on approved leave that day. Event-day steps can't
+ *  move (the event is that day); they're flagged instead so someone else can be assigned. */
+export function leaveMove(
+  t: { due: string | null; when: WhenRule },
+  personId: string | null,
+  leave: LeaveByPerson | undefined,
+): LeaveMove | null {
+  return isEventDay(t.when) ? null : avoidLeave(t.due, personId, leave);
+}
+
+/** The date a rule gives, before the weekday rule. */
+function ruleDate(
   when: WhenRule,
   session: { start: string; end: string | null },
   first: string,
@@ -451,7 +476,10 @@ export function proposal(
           flag: step.flag ?? "",
           gate: step.gate ?? "",
           past: !!due && due < now,
-          weekend: !!due && isWeekend(due),
+          weekendFrom: (() => {
+            const raw = ruleDate(step.when, s, first);
+            return raw && raw !== due ? raw : null;
+          })(),
         });
       }
     }
@@ -498,8 +526,15 @@ export interface EventChange {
   kind: "moved" | "renamed" | "removed";
   from: { title: string; start: string; end: string | null };
   to: CalEvent | null;
-  /** Open, rule-based tasks and their recalculated dates. */
-  recalc: { task: Task; from: string | null; to: string | null }[];
+  /** Open, rule-based tasks and their recalculated dates (`rule` = the rule's date, `to` = the deadline,
+   *  brought forward when the assignee is on leave). */
+  recalc: {
+    task: Task;
+    from: string | null;
+    to: string | null;
+    rule: string | null;
+    leave: LeaveMove | null;
+  }[];
   /** Open tasks left alone: an agreed revised target, or no rule to recalculate from. */
   flagged: Task[];
 }
@@ -510,6 +545,7 @@ export function eventChange(
   pr: Project,
   tasks: Task[],
   byKey: Map<string, CalEvent>,
+  leave?: LeaveByPerson,
 ): EventChange | null {
   if (!pr.event?.key || pr.event.key.startsWith("ww-month-") || pr.event.key.startsWith("removed:"))
     return null;
@@ -528,8 +564,11 @@ export function eventChange(
         if (t.source === "workflow") flagged.push(t);
         continue;
       }
-      const to = dueFor(rule, { start: now.start, end: now.end }, now.start);
-      if (to !== t.due) recalc.push({ task: t, from: t.due, to });
+      const ruleDue = dueFor(rule, { start: now.start, end: now.end }, now.start);
+      const lm = leaveMove({ due: ruleDue, when: rule }, t.person_id, leave);
+      const to = lm?.due ?? ruleDue;
+      if (to !== t.due || ruleDue !== t.original_due)
+        recalc.push({ task: t, from: t.due, to, rule: ruleDue, leave: lm });
     }
   }
   return { project: pr, kind: moved ? "moved" : "renamed", from, to: now, recalc, flagged };

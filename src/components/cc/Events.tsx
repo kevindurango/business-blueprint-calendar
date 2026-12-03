@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { firstName } from "@/lib/cc/compute";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { addDays, fmtDate, fmtDateYear, plural } from "@/lib/cc/dates";
+import { addDays, fmtDate, fmtDateYear, plural, toWeekday } from "@/lib/cc/dates";
 import * as ev from "@/lib/cc/event-actions";
 import {
   EVENTS_QUERY_KEY,
+  isEventDay,
+  leaveMove,
   proposal,
   roleInfo,
   srcLabel,
@@ -17,7 +20,9 @@ import {
   type Draft,
   type EventData,
   type Proposal,
+  type ProposedTask,
 } from "@/lib/cc/events";
+import { leaveByPerson, leaveText, onLeave } from "@/lib/cc/schedule";
 import { Card, Empty, Label, Pill, Section, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 
@@ -50,8 +55,8 @@ export function EventsView() {
       <h1 className="font-display text-2xl font-semibold tracking-tight">Events & workflows</h1>
       <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
         Events come straight from the calendar. Event types with a workflow can be turned into a
-        project: preview it, save a draft, then approve to create the milestones and dated tasks.
-        Only admins can see this tab.
+        project: review the generated workflow, adjust it, then approve to create the project with
+        its milestones and dated tasks. Only admins can see this tab.
       </p>
       <div className="mt-4 flex flex-wrap gap-1">
         {subs.map(([id, label]) => (
@@ -216,9 +221,7 @@ function EventRow({
         : "Type needs review"
       : draft?.status === "approved"
         ? "Approved · project created"
-        : draft
-          ? "Draft"
-          : "Not generated";
+        : "Not created yet";
   const overridden = data.settings.eventTypes[e.key] !== undefined;
   return (
     <tr>
@@ -263,9 +266,7 @@ function EventRow({
           className={cn(
             draft?.status === "approved"
               ? "bg-emerald-100 text-emerald-900"
-              : draft
-                ? "bg-amber-100 text-amber-900"
-                : "border border-border text-muted-foreground",
+              : "border border-border text-muted-foreground",
           )}
         >
           {status}
@@ -274,7 +275,7 @@ function EventRow({
       <td className="px-3 py-2 text-right">
         {p && (
           <Button size="sm" variant="outline" onClick={onOpen}>
-            {draft ? "Open" : "Preview workflow"}
+            {draft?.status === "approved" ? "Open" : "Review workflow"}
           </Button>
         )}
       </td>
@@ -339,7 +340,7 @@ function RefEvents({
   );
 }
 
-// ---------------- Proposal: preview → draft → approve ----------------
+// ---------------- Proposal: review → approve ----------------
 
 function ProposalPanel({
   p,
@@ -348,6 +349,7 @@ function ProposalPanel({
   onClose,
 }: {
   p: Proposal;
+  /** The approval record, or choices saved in an older draft (kept as the starting point). */
   draft?: Draft;
   data: EventData;
   onClose: () => void;
@@ -356,52 +358,50 @@ function ProposalPanel({
   const run = useEventsRun();
   const ref = data.ref!;
   const approved = draft?.status === "approved";
-  const lead = draft?.lead_days ?? 7;
-  // Choices show immediately; each one is saved to the draft in the background.
-  const [local, setLocal] = useState({
+  // Everything is editable straight away; nothing is saved until Approve creates the project.
+  const [local, setLocal] = useState<ev.ApprovalChoices>({
     owners: draft?.owners ?? {},
     excluded: draft?.excluded ?? {},
+    lead_days: draft?.lead_days ?? 7,
   });
-  useEffect(
-    () => setLocal({ owners: draft?.owners ?? {}, excluded: draft?.excluded ?? {} }),
-    [draft],
-  );
+  const leave = useMemo(() => leaveByPerson(data.leave, m.people), [data.leave, m.people]);
+  const lead = local.lead_days;
   const included = (k: string) => !local.excluded[k];
   const all = p.stages.flatMap((s) => s.tasks);
   const inc = all.filter((t) => included(t.key));
-  const past = inc.filter((t) => t.past).length;
-  const msCount = p.stages.filter((s) => s.tasks.some((t) => included(t.key))).length;
-  const patch = (x: Partial<Pick<Draft, "owners" | "excluded" | "lead_days">>) => {
-    // Always save the full set of choices, so two quick changes can't overwrite each other.
-    const next = { owners: x.owners ?? local.owners, excluded: x.excluded ?? local.excluded };
-    setLocal(next);
-    return run(() =>
-      ev.saveDraft(
-        actor,
-        p,
-        { ...next, ...(x.lead_days !== undefined ? { lead_days: x.lead_days } : {}) },
-        draft,
-      ),
-    );
+  const ownerOf = (t: ProposedTask) =>
+    t.key in local.owners ? local.owners[t.key] || null : t.defaultOwner;
+  const scheduled = (t: ProposedTask) => {
+    const owner = ownerOf(t);
+    const lm = leaveMove(t, owner, leave);
+    return {
+      owner,
+      due: lm?.due ?? t.due,
+      leave: lm?.leave ?? null,
+      // Event-day steps can't move: flag them so someone else can be assigned.
+      eventDayLeave: !lm && isEventDay(t.when) && !!t.due && onLeave(leave, owner, t.due),
+    };
   };
+  const past = inc.filter((t) => {
+    const d = scheduled(t).due;
+    return !!d && d < m.now;
+  }).length;
+  const moved = inc.filter((t) => scheduled(t).leave).length;
+  const msCount = p.stages.filter((s) => s.tasks.some((t) => included(t.key))).length;
+  const nameOf = (id: string) => firstName(m.person(id)) || "The assignee";
 
   return (
     <Card className="mb-6 border-primary/40">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {approved
-              ? "Approved"
-              : draft
-                ? "Draft · not visible to the team"
-                : "Preview · nothing saved yet"}
+            {approved ? "Approved" : "Review · nothing is created until you approve"}
           </p>
           <h2 className="font-display text-xl font-semibold">{p.name}</h2>
           <p className="text-sm text-muted-foreground">
             {p.wf.label} workflow · {plural(inc.length, "task")} · {plural(msCount, "milestone")}
-            {past
-              ? ` · ${past} already past their original date (will show as Needs confirmation)`
-              : ""}
+            {past ? ` · ${past} already past their date (will show as Needs confirmation)` : ""}
+            {moved ? ` · ${plural(moved, "deadline")} brought forward for leave` : ""}
           </p>
           {p.tier && (
             <p className="text-sm text-muted-foreground">
@@ -431,50 +431,33 @@ function ProposalPanel({
             max={365}
             className={cn(fieldClass, "w-28")}
             defaultValue={lead}
-            disabled={!draft || approved}
-            onBlur={(e) => {
-              const v = Math.min(365, Math.max(0, Number(e.target.value) || 0));
-              if (v !== lead) void patch({ lead_days: v });
+            disabled={approved}
+            onChange={(e) => {
+              const v = Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0)));
+              setLocal((x) => ({ ...x, lead_days: v }));
             }}
           />
         </div>
-        {!draft && (
+        {!approved && (
           <Button
+            disabled={!inc.length}
             onClick={() =>
-              void run(
-                () => ev.saveDraft(actor, p, {}),
-                "Draft saved. Only admins can see it until you approve it.",
-              )
+              void run(async () => {
+                const id = await ev.approveEvent(
+                  actor,
+                  ref,
+                  p,
+                  local,
+                  m.data.myPersonId,
+                  leave,
+                  nameOf,
+                );
+                go({ tab: "projects", projectId: id });
+              }, `Approved: ${p.name} created`)
             }
           >
-            Save as draft for review
+            Approve & create project
           </Button>
-        )}
-        {draft && !approved && (
-          <>
-            <Button
-              onClick={() =>
-                void run(async () => {
-                  const id = await ev.approveDraft(
-                    actor,
-                    ref,
-                    p,
-                    { ...draft, ...local },
-                    m.data.myPersonId,
-                  );
-                  go({ tab: "projects", projectId: id });
-                }, `Approved: ${p.name} created`)
-              }
-            >
-              Approve & create project
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => void run(() => ev.discardDraft(p.key), "Draft discarded")}
-            >
-              Discard draft
-            </Button>
-          </>
         )}
         {approved && draft?.project_id && (
           <Button
@@ -485,15 +468,16 @@ function ProposalPanel({
           </Button>
         )}
       </div>
-      {!draft && (
+      {!approved && (
         <p className="mt-2 text-xs text-muted-foreground">
-          Save a draft to choose owners, leave out steps and set the activation lead.
+          Check the steps, owners and dates below. Approving creates the project with its milestones
+          and tasks straight away.
         </p>
       )}
 
       <div className="mt-4 space-y-4">
         {p.stages.map((s) => {
-          const activeFrom = s.workStart ? addDays(s.workStart, -lead) : null;
+          const activeFrom = s.workStart ? toWeekday(addDays(s.workStart, -lead)) : null;
           return (
             <div key={s.index}>
               <h3 className="text-sm font-semibold">
@@ -510,76 +494,107 @@ function ProposalPanel({
                   : "No dated steps"}
               </p>
               <ul className="mt-2 divide-y divide-border rounded-xl border border-border">
-                {s.tasks.map((t) => (
-                  <li
-                    key={t.key}
-                    className={cn(
-                      "grid gap-2 px-3 py-2 text-sm md:grid-cols-[auto_1fr_200px] md:items-center",
-                      !included(t.key) && "opacity-50",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={`Include ${t.title}`}
-                      checked={included(t.key)}
-                      disabled={!draft || approved}
-                      onChange={(e) => {
-                        const excluded = { ...local.excluded };
-                        if (e.target.checked) delete excluded[t.key];
-                        else excluded[t.key] = true;
-                        void patch({ excluded });
-                      }}
-                    />
-                    <div>
-                      <div className="font-medium">{t.title}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {t.due ? fmtDateYear(t.due) : "Date to confirm"} · {t.rule}
-                        {t.comp && ` · ${ref.COMPS[t.comp] ?? t.comp}`}
-                        {t.roleTitle
-                          ? ` · role: ${t.roleTitle}`
-                          : t.ownerRole
-                            ? ` · owner in source: ${t.ownerRole}`
-                            : " · no role yet"}{" "}
-                        · {srcLabel(ref, t.src)}
-                      </div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {t.past && (
-                          <Pill className="bg-red-100 text-red-900">Past · needs confirmation</Pill>
-                        )}
-                        {t.weekend && <Pill className="bg-amber-100 text-amber-900">Weekend</Pill>}
-                        {t.gate && <Pill className="bg-sky-100 text-sky-900">Gate: {t.gate}</Pill>}
-                        {t.flag && <Pill className="bg-amber-100 text-amber-900">⚠ {t.flag}</Pill>}
-                      </div>
-                    </div>
-                    <select
-                      className={cn(fieldClass, "h-8")}
-                      aria-label={`Assign ${t.title}`}
-                      disabled={!draft || approved}
-                      value={t.key in local.owners ? local.owners[t.key] || "none" : "role"}
-                      onChange={(e) => {
-                        const owners = { ...local.owners };
-                        // "role" = follow the step's role; "none" = leave unassigned; else a person.
-                        if (e.target.value === "role") delete owners[t.key];
-                        else owners[t.key] = e.target.value === "none" ? "" : e.target.value;
-                        void patch({ owners });
-                      }}
+                {s.tasks.map((t) => {
+                  const sc = scheduled(t);
+                  return (
+                    <li
+                      key={t.key}
+                      className={cn(
+                        "grid gap-2 px-3 py-2 text-sm md:grid-cols-[auto_1fr_200px] md:items-center",
+                        !included(t.key) && "opacity-50",
+                      )}
                     >
-                      <option value="role">
-                        {t.defaultOwner
-                          ? `${m.person(t.defaultOwner)?.name ?? "Someone"} (${t.roleTitle})`
-                          : t.roleTitle
-                            ? `No one in ${t.roleTitle}`
-                            : "Unassigned (no role)"}
-                      </option>
-                      <option value="none">Leave unassigned</option>
-                      {m.people.map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
+                      <input
+                        type="checkbox"
+                        aria-label={`Include ${t.title}`}
+                        checked={included(t.key)}
+                        disabled={approved}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setLocal((x) => {
+                            const excluded = { ...x.excluded };
+                            if (checked) delete excluded[t.key];
+                            else excluded[t.key] = true;
+                            return { ...x, excluded };
+                          });
+                        }}
+                      />
+                      <div>
+                        <div className="font-medium">{t.title}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {sc.due ? fmtDateYear(sc.due) : "Date to confirm"} · {t.rule}
+                          {t.comp && ` · ${ref.COMPS[t.comp] ?? t.comp}`}
+                          {t.roleTitle
+                            ? ` · role: ${t.roleTitle}`
+                            : t.ownerRole
+                              ? ` · owner in source: ${t.ownerRole}`
+                              : " · no role yet"}{" "}
+                          · {srcLabel(ref, t.src)}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {sc.due && sc.due < m.now && (
+                            <Pill className="bg-red-100 text-red-900">
+                              Past · needs confirmation
+                            </Pill>
+                          )}
+                          {t.weekendFrom && (
+                            <Pill className="bg-slate-100 text-slate-800">
+                              Moved off the weekend ({fmtDate(t.weekendFrom)})
+                            </Pill>
+                          )}
+                          {sc.leave && t.due && (
+                            <Pill className="bg-violet-100 text-violet-900">
+                              Brought forward from {fmtDate(t.due)}:{" "}
+                              {leaveText(nameOf(sc.owner!), sc.leave)}
+                            </Pill>
+                          )}
+                          {sc.eventDayLeave && (
+                            <Pill className="bg-red-100 text-red-900">
+                              {nameOf(sc.owner!)} is on approved leave on the event day: assign
+                              someone else
+                            </Pill>
+                          )}
+                          {t.gate && (
+                            <Pill className="bg-sky-100 text-sky-900">Gate: {t.gate}</Pill>
+                          )}
+                          {t.flag && (
+                            <Pill className="bg-amber-100 text-amber-900">⚠ {t.flag}</Pill>
+                          )}
+                        </div>
+                      </div>
+                      <select
+                        className={cn(fieldClass, "h-8")}
+                        aria-label={`Assign ${t.title}`}
+                        disabled={approved}
+                        value={t.key in local.owners ? local.owners[t.key] || "none" : "role"}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setLocal((x) => {
+                            const owners = { ...x.owners };
+                            // "role" = follow the step's role; "none" = leave unassigned; else a person.
+                            if (v === "role") delete owners[t.key];
+                            else owners[t.key] = v === "none" ? "" : v;
+                            return { ...x, owners };
+                          });
+                        }}
+                      >
+                        <option value="role">
+                          {t.defaultOwner
+                            ? `${m.person(t.defaultOwner)?.name ?? "Someone"} (${t.roleTitle})`
+                            : t.roleTitle
+                              ? `No one in ${t.roleTitle}`
+                              : "Unassigned (no role)"}
                         </option>
-                      ))}
-                    </select>
-                  </li>
-                ))}
+                        <option value="none">Leave unassigned</option>
+                        {m.people.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </select>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           );

@@ -205,6 +205,12 @@ function TaskBody({ t }: { t: Task }) {
               {t.original_due ? fmtDate(t.original_due) : "Date to confirm"}
               {t.rule && ` · ${t.rule}`}
             </dd>
+            {t.due && t.original_due && t.due !== t.original_due && (
+              <>
+                <dt className="text-muted-foreground">Due</dt>
+                <dd>{fmtDate(t.due)} · brought forward (see history)</dd>
+              </>
+            )}
             {t.revised_due && (
               <>
                 <dt className="text-muted-foreground">Revised target</dt>

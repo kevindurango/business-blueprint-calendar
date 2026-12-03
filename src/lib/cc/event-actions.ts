@@ -1,17 +1,18 @@
-// Saving workflow drafts, approving them into projects, and applying calendar event changes.
+// Approving reviewed workflows into projects, and applying calendar event changes.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Actor } from "./data";
 import { fmtDate, today } from "./dates";
 import {
+  leaveMove,
   srcLabel,
   type CalEvent,
-  type Draft,
   type EventChange,
   type EventRef,
   type EventSettings,
   type Proposal,
 } from "./events";
+import { leaveText, type LeaveByPerson } from "./schedule";
 import type { Task } from "./types";
 
 const db = supabase as unknown as SupabaseClient;
@@ -20,28 +21,13 @@ function check(res: { error: { message: string } | null }) {
   if (res.error) throw new Error(res.error.message);
 }
 
-export async function saveDraft(
-  a: Actor,
-  p: Proposal,
-  patch: Partial<Pick<Draft, "owners" | "excluded" | "lead_days">>,
-  existing?: Draft,
-) {
-  const row = {
-    key: p.key,
-    status: "draft",
-    event_key: p.event.key,
-    workflow: p.wfId,
-    owners: existing?.owners ?? {},
-    excluded: existing?.excluded ?? {},
-    lead_days: existing?.lead_days ?? 7,
-    created_by: existing?.created_by ?? a.byLabel,
-    ...patch,
-  };
-  check(await db.from("cc_event_drafts").upsert(row, { onConflict: "key" }));
-}
-
-export async function discardDraft(key: string) {
-  check(await db.from("cc_event_drafts").delete().eq("key", key).eq("status", "draft"));
+/** What the admin chose while reviewing a generated workflow. */
+export interface ApprovalChoices {
+  /** Step key → person id ("" = leave unassigned). Steps not listed go to the person in the step's role. */
+  owners: Record<string, string>;
+  /** Step key → true to leave the step out. */
+  excluded: Record<string, boolean>;
+  lead_days: number;
 }
 
 export async function saveEventSettings(settings: EventSettings) {
@@ -57,12 +43,14 @@ export async function saveEventSettings(settings: EventSettings) {
 
 /** Create the project, its stage milestones and dated tasks. Ids are fixed (wf-<key>…), so a retry never
  *  duplicates anything. Steps whose original date has already passed are flagged "needs confirmation". */
-export async function approveDraft(
+export async function approveEvent(
   a: Actor,
   ref: EventRef,
   p: Proposal,
-  draft: Draft,
+  draft: ApprovalChoices,
   leadId: string | null,
+  leave?: LeaveByPerson,
+  nameOf: (personId: string) => string = () => "The assignee",
 ) {
   const now = new Date().toISOString();
   const projectId = `wf-${p.key}`;
@@ -99,6 +87,7 @@ export async function approveDraft(
   );
   const milestones: Record<string, unknown>[] = [];
   const tasks: Record<string, unknown>[] = [];
+  const leaveNotes = new Map<string, string>();
   const included = (key: string) => !draft.excluded[key];
   const today_ = today();
   for (const stage of p.stages) {
@@ -126,22 +115,32 @@ export async function approveDraft(
       updated_by: a.byLabel,
     });
     for (const t of inc) {
+      const id = `${projectId}-${t.key}`;
+      // The admin's choice wins ("" = leave unassigned); otherwise the person in the step's role.
+      const personId = t.key in draft.owners ? draft.owners[t.key] || null : t.defaultOwner;
+      // The milestone keeps the rule's dates; only this task's deadline moves off the assignee's leave.
+      const lm = leaveMove(t, personId, leave);
+      const due = lm?.due ?? t.due;
+      if (lm?.leave && t.due)
+        leaveNotes.set(
+          id,
+          `Due brought forward from ${fmtDate(t.due)} to ${fmtDate(due)}: ${leaveText(nameOf(personId!), lm.leave)}`,
+        );
       tasks.push({
-        id: `${projectId}-${t.key}`,
+        id,
         title: t.title.slice(0, 300),
         description: t.desc.slice(0, 4000),
-        // A choice saved in the draft wins ("" = leave unassigned); otherwise the person in the step's role.
-        person_id: t.key in draft.owners ? draft.owners[t.key] || null : t.defaultOwner,
+        person_id: personId,
         created_by: leadId,
         project_id: projectId,
         milestone_id: msId,
-        due: t.due,
+        due,
         original_due: t.due,
         revised_due: null,
         status: "not_started",
         priority: "normal",
         restricted: false,
-        needs_confirmation: !!t.due && t.due < today_,
+        needs_confirmation: !!due && due < today_,
         owner_role: t.roleTitle || t.ownerRole || null,
         component: t.comp || null,
         source_ref: t.src || null,
@@ -173,12 +172,24 @@ export async function approveDraft(
   const seen = new Set(((logged ?? []) as { task_id: string }[]).map((r) => r.task_id));
   const entries = tasks
     .filter((t) => !seen.has(t.id as string))
-    .map((t) => ({
-      task_id: t.id,
-      text: `Created from the ${p.wf.label} workflow${t.source_label ? ` (${t.source_label})` : ""}`,
-      by_label: a.byLabel,
-      as_admin: true,
-    }));
+    .flatMap((t) => [
+      {
+        task_id: t.id,
+        text: `Created from the ${p.wf.label} workflow${t.source_label ? ` (${t.source_label})` : ""}`,
+        by_label: a.byLabel,
+        as_admin: true,
+      },
+      ...(leaveNotes.has(t.id as string)
+        ? [
+            {
+              task_id: t.id,
+              text: leaveNotes.get(t.id as string)!,
+              by_label: a.byLabel,
+              as_admin: true,
+            },
+          ]
+        : []),
+    ]);
   if (entries.length) check(await db.from("cc_activity").insert(entries));
   const { count } = await db
     .from("cc_activity")
@@ -188,16 +199,28 @@ export async function approveDraft(
     check(
       await db.from("cc_activity").insert({
         project_id: projectId,
-        text: `Created from the ${p.wf.label} workflow (approved draft)`,
+        text: `Created from the ${p.wf.label} workflow (reviewed and approved)`,
         by_label: a.byLabel,
         as_admin: true,
       }),
     );
+  // Record the approval and the choices made, so the event shows as done and isn't offered again.
   check(
-    await db
-      .from("cc_event_drafts")
-      .update({ status: "approved", project_id: projectId, approved_at: now })
-      .eq("key", p.key),
+    await db.from("cc_event_drafts").upsert(
+      {
+        key: p.key,
+        status: "approved",
+        event_key: p.event.key,
+        workflow: p.wfId,
+        owners: draft.owners,
+        excluded: draft.excluded,
+        lead_days: draft.lead_days,
+        created_by: a.byLabel,
+        project_id: projectId,
+        approved_at: now,
+      },
+      { onConflict: "key" },
+    ),
   );
   return projectId;
 }
@@ -215,7 +238,12 @@ async function logProject(a: Actor, projectId: string, text: string) {
 
 /** Apply a moved event: recalculate open rule-based tasks (done tasks and agreed revised targets untouched),
  *  refresh stage milestones and the project's dates, and record the new event details. */
-export async function applyEventChange(a: Actor, ch: EventChange, allTasks: Task[]) {
+export async function applyEventChange(
+  a: Actor,
+  ch: EventChange,
+  allTasks: Task[],
+  nameOf: (personId: string) => string = () => "The assignee",
+) {
   const ev = ch.to as CalEvent;
   const now = today();
   for (const r of ch.recalc) {
@@ -224,7 +252,7 @@ export async function applyEventChange(a: Actor, ch: EventChange, allTasks: Task
         .from("cc_tasks")
         .update({
           due: r.to,
-          original_due: r.to,
+          original_due: r.rule,
           needs_confirmation: !!r.to && r.to < now,
           updated_by: a.byLabel,
         })
@@ -235,15 +263,19 @@ export async function applyEventChange(a: Actor, ch: EventChange, allTasks: Task
         task_id: r.task.id,
         by_label: a.byLabel,
         as_admin: true,
-        text: `Event moved: due date recalculated from ${r.from ? fmtDate(r.from) : "none"} to ${r.to ? fmtDate(r.to) : "date to confirm"}`,
+        text:
+          `Event moved: due date recalculated from ${r.from ? fmtDate(r.from) : "none"} to ${r.to ? fmtDate(r.to) : "date to confirm"}` +
+          (r.leave?.leave && r.rule
+            ? ` (brought forward from ${fmtDate(r.rule)}: ${leaveText(nameOf(r.task.person_id!), r.leave.leave)})`
+            : ""),
       }),
     );
   }
-  // Stage milestones span their tasks' dates.
-  const newDue = new Map(ch.recalc.map((r) => [r.task.id, r.to]));
+  // Stage milestones span their tasks' rule dates (a deadline brought forward for leave doesn't move them).
+  const newDue = new Map(ch.recalc.map((r) => [r.task.id, r.rule]));
   const byMs = new Map<string, string[]>();
   for (const t of allTasks.filter((x) => x.project_id === ch.project.id && x.milestone_id)) {
-    const d = newDue.has(t.id) ? newDue.get(t.id) : t.due;
+    const d = newDue.has(t.id) ? newDue.get(t.id) : (t.original_due ?? t.due);
     if (d) byMs.set(t.milestone_id!, [...(byMs.get(t.milestone_id!) ?? []), d]);
   }
   for (const [msId, ds] of byMs) {
@@ -341,27 +373,16 @@ export async function addRefEventToCalendar(
 }
 
 /** One-click approval of a new event: save a draft with the role-based owners, then approve it. */
+/** One-click approve: every step goes to the person in its role, with the default activation lead. */
 export async function approveWithRoles(
   a: Actor,
   ref: EventRef,
   p: Proposal,
   leadId: string | null,
+  leave?: LeaveByPerson,
+  nameOf?: (personId: string) => string,
 ) {
-  await saveDraft(a, p, {});
-  const draft: Draft = {
-    key: p.key,
-    status: "draft",
-    event_key: p.event.key,
-    workflow: p.wfId,
-    owners: {},
-    excluded: {},
-    lead_days: 7,
-    project_id: null,
-    created_at: new Date().toISOString(),
-    created_by: a.byLabel,
-    approved_at: null,
-  };
-  return approveDraft(a, ref, p, draft, leadId);
+  return approveEvent(a, ref, p, { owners: {}, excluded: {}, lead_days: 7 }, leadId, leave, nameOf);
 }
 
 export async function saveRole(

@@ -2,7 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { fmtDate, plural } from "@/lib/cc/dates";
 import * as ev from "@/lib/cc/event-actions";
+import { firstName } from "@/lib/cc/compute";
 import { EVENTS_QUERY_KEY, eventsWaiting, roleInfo, useEventData } from "@/lib/cc/events";
+import { leaveByPerson } from "@/lib/cc/schedule";
 import { Card } from "./bits";
 import { useCc, useRun } from "./context";
 
@@ -56,7 +58,14 @@ export function EventsWaiting() {
                   size="sm"
                   onClick={() =>
                     void run(async () => {
-                      await ev.approveWithRoles(actor, ref, p, m.data.myPersonId);
+                      await ev.approveWithRoles(
+                        actor,
+                        ref,
+                        p,
+                        m.data.myPersonId,
+                        leaveByPerson(data.leave, m.people),
+                        (id) => firstName(m.person(id)) || "The assignee",
+                      );
                       await qc.invalidateQueries({ queryKey: EVENTS_QUERY_KEY });
                     }, `Approved: ${p.name}`)
                   }

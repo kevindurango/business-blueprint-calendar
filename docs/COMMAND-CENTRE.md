@@ -55,7 +55,10 @@ This is enforced by the database (row-level security and checked `cc_*` function
   leave, travel, birthdays or public holidays. Each is matched to a Command Centre event type from its calendar
   category; multi-day events made of Masterclass / Business Blueprint days are in-person Conferences. Admins can
   override the type per event (stored in `cc_settings.eventtypes`).
-- **Preview → draft → approve** works as before (drafts in `cc_event_drafts`). Approving creates `wf-<key>` project,
+- **Review → approve.** Opening an event generates its workflow; the admin can leave out steps, change owners and
+  the activation lead straight away, and **Approve & create project** is the final confirmation (there's no separate
+  draft step). The approval and the choices made are recorded in `cc_event_drafts` (status `approved`); choices
+  from drafts saved before this change are used as the starting point. Approving creates `wf-<key>` project,
   `wf-<key>-m<n>` stage milestones and `wf-<key>-<step>` tasks, so a retried approval never duplicates anything. Each
   task keeps its date rule (`cc_tasks.due_rule`).
 - **When a linked event moves** in the calendar, Team overview and the project show "Event changes to review".
@@ -65,7 +68,17 @@ This is enforced by the database (row-level security and checked `cc_*` function
   several sessions, so only their removal is reported.
 - **2027 events typed into the original Command Centre** that aren't in the calendar yet are listed with
   **Add to calendar**, which adds them as calendar events visible in every view.
-- No weekend or holiday adjustment yet: weekend dates are flagged in the preview, as in the original.
+- **Weekdays only.** A step date (or a stage's activation date: work start minus the activation lead, 7 days by
+  default) that falls on a Saturday or Sunday moves back to the Friday before. Steps on the event day itself ("on the
+  day", 0 days before/after) keep the event's date. Public holidays aren't adjusted.
+- **Approved leave.** If a task's assignee is on approved leave (from the team calendar, via `cc_approved_leave()`,
+  admins only) on its due date, that task's deadline is brought forward to the last working day before the leave,
+  with one extra working day of handover when that isn't already past (e.g. due Tue 16 Feb, on leave that day →
+  Fri 12 Feb). The task keeps the rule's date as its original due, the milestone and event dates don't change, and the
+  move is written to the task's history. Applied when approving and when an event move is recalculated; changing an
+  owner in the review updates it. An event-day step can't move, so it's flagged to assign someone else. Leave is
+  matched to people by the account's email, else by name (full, first, or a unique start such as "Bell" for Belle).
+  Pending and declined leave is ignored.
 
 ## Roles and role-based delegation
 
@@ -73,7 +86,7 @@ This is enforced by the database (row-level security and checked `cc_*` function
   here. Seeded from the compiled job descriptions (Dec 2026) with `db/seeds/20261203_roles.sql`.
 - **Which role does each workflow step:** Events & workflows → Workflows, a role picker on every step. The seed has a
   first draft for all 84 steps, made from the job descriptions; review it there.
-- **New events:** upcoming calendar events (next 180 days) with a workflow and no draft or project appear on Team
+- **New events:** upcoming calendar events (next 180 days) with a workflow and no project yet appear on Team
   overview as **New events ready to approve**, with every step already assigned to the person in its role (or the
   backup). **Approve** creates the project in one click; **Review first** opens the full preview, where any step can be
   reassigned or left out. Nothing reaches the team until an admin approves.

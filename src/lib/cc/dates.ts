@@ -54,3 +54,14 @@ export const fmtTime = (iso: string | null | undefined) =>
 export const isMonday = (d = today()) => new Date(toUtc(d)).getUTCDay() === 1;
 
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+export const isWeekend = (d: string) => {
+  const day = new Date(toUtc(d)).getUTCDay();
+  return day === 0 || day === 6;
+};
+
+/** Work is only scheduled Monday to Friday: a Saturday or Sunday moves back to the Friday before. */
+export function toWeekday(d: string): string {
+  const day = new Date(toUtc(d)).getUTCDay();
+  return day === 6 ? addDays(d, -1) : day === 0 ? addDays(d, -2) : d;
+}

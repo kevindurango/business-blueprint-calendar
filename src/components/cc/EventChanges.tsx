@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { fmtDate, fmtDateYear, plural } from "@/lib/cc/dates";
+import { firstName } from "@/lib/cc/compute";
 import * as ev from "@/lib/cc/event-actions";
 import { EVENTS_QUERY_KEY, eventChange, useEventData, type EventChange } from "@/lib/cc/events";
+import { leaveByPerson } from "@/lib/cc/schedule";
 import { Card } from "./bits";
 import { useCc, useRun } from "./context";
 
@@ -13,6 +15,7 @@ export function EventChanges({ projectId }: { projectId?: string }) {
   const q = useEventData(actor.isAdmin);
   if (!actor.isAdmin || !q.data) return null;
   const byKey = new Map(q.data.calendar.map((e) => [e.key, e]));
+  const leave = leaveByPerson(q.data.leave, m.people);
   const changes = m.projects
     .filter(
       (p) =>
@@ -21,7 +24,7 @@ export function EventChanges({ projectId }: { projectId?: string }) {
         p.status !== "completed" &&
         p.status !== "cancelled",
     )
-    .map((p) => eventChange(p, m.data.tasks, byKey))
+    .map((p) => eventChange(p, m.data.tasks, byKey, leave))
     .filter((c): c is EventChange => !!c);
   if (!changes.length) return null;
   return (
@@ -129,6 +132,9 @@ function ChangeCard({
                     {r.task.title}: {r.from ? fmtDate(r.from) : "no date"} →{" "}
                     {r.to ? fmtDate(r.to) : "date to confirm"}
                     {r.to && r.to < m.now && " (already past)"}
+                    {r.leave?.leave &&
+                      r.rule &&
+                      ` (brought forward from ${fmtDate(r.rule)}: on leave)`}
                   </li>
                 ))}
               </ul>
@@ -153,7 +159,16 @@ function ChangeCard({
             <Button
               size="sm"
               onClick={() =>
-                void act(() => ev.applyEventChange(actor, c, m.data.tasks), "Dates recalculated")
+                void act(
+                  () =>
+                    ev.applyEventChange(
+                      actor,
+                      c,
+                      m.data.tasks,
+                      (id) => firstName(m.person(id)) || "The assignee",
+                    ),
+                  "Dates recalculated",
+                )
               }
             >
               Apply the new dates

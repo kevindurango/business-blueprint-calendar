@@ -1,6 +1,6 @@
 // The Command Centre's rules (overdue, scheduling, workload, focus, project health), following
 // the Command Centre rebuild spec. Pure functions over one data snapshot.
-import { addDays, dayDiff, fmtDate, today } from "./dates";
+import { addDays, dayDiff, fmtDate, toWeekday, today } from "./dates";
 import type { CcData, Focus, Milestone, Person, Priority, Project, Task } from "./types";
 
 export const WEIGHT: Record<Priority, number> = { critical: 3, high: 2, normal: 1, low: 0.5 };
@@ -46,9 +46,11 @@ export function createModel(data: CcData, mode: Mode) {
     if (m.active_from) return { date: m.active_from, src: "Set on the milestone" };
     if (m.work_start) {
       const l = leadDays(project(m.project_id));
+      const raw = addDays(m.work_start, -l);
+      const date = toWeekday(raw);
       return {
-        date: addDays(m.work_start, -l),
-        src: `${l} days before work starts (${fmtDate(m.work_start)})`,
+        date,
+        src: `${l} days before work starts (${fmtDate(m.work_start)})${date !== raw ? ", moved off the weekend" : ""}`,
       };
     }
     return null;
