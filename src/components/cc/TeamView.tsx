@@ -102,10 +102,14 @@ function MyWork({ p }: { p: Person }) {
   const mss = m.milestonesOf(p.id);
   return (
     <div>
-      <CheckIn p={p} />
+      {/* 1. What to do today */}
       <FocusCard p={p} />
+      {/* 2. The daily check-in message */}
+      <CheckIn p={p} />
+      {/* 3. Everything assigned to me, with adding a task right here */}
       <Section
-        title="Add a task"
+        title="My tasks"
+        count={all.filter((t) => t.status !== "done").length}
         action={
           !adding && (
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
@@ -114,27 +118,11 @@ function MyWork({ p }: { p: Person }) {
           )
         }
       >
-        {adding ? (
-          <NewTaskForm p={p} onDone={() => setAdding(false)} />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Add something you're working on that isn't listed yet.
-          </p>
+        {adding && (
+          <div className="mb-4">
+            <NewTaskForm p={p} onDone={() => setAdding(false)} />
+          </div>
         )}
-      </Section>
-      {mss.length > 0 && (
-        <Section title="My milestones" count={mss.length}>
-          <ul className="space-y-2">
-            {mss.map((x) => (
-              <li key={x.id} className="rounded-xl border border-border bg-card p-3 text-sm">
-                <span className="font-medium">{x.name}</span> · {m.project(x.project_id)?.name}
-                {x.due && ` · due ${fmtDate(x.due)}`}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-      <Section title="My tasks">
         {all.length ? (
           <div className="space-y-5">
             {groups
@@ -153,6 +141,18 @@ function MyWork({ p }: { p: Person }) {
           <Empty>Nothing assigned to you yet.</Empty>
         )}
       </Section>
+      {mss.length > 0 && (
+        <Section title="My milestones" count={mss.length}>
+          <ul className="space-y-2">
+            {mss.map((x) => (
+              <li key={x.id} className="rounded-xl border border-border bg-card p-3 text-sm">
+                <span className="font-medium">{x.name}</span> · {m.project(x.project_id)?.name}
+                {x.due && ` · due ${fmtDate(x.due)}`}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </div>
   );
 }
@@ -212,7 +212,7 @@ function CheckIn({ p }: { p: Person }) {
     }
   };
   return (
-    <Card className="mt-6">
+    <Card className="mt-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-xl font-semibold tracking-tight">Daily check-in</h2>
         {actor.isAdmin && (
@@ -301,6 +301,7 @@ function FocusCard({ p }: { p: Person }) {
     ).then((ok) => ok && setPicking(false));
   return (
     <Section
+      className="mt-6 rounded-3xl border border-primary/30 bg-primary/5 p-4 sm:p-5"
       title="Today's focus"
       action={
         !picking && (

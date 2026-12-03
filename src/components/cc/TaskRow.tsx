@@ -37,6 +37,60 @@ export function TaskList({
   );
 }
 
+/** Tasks split into labelled groups (most urgent first), each showing a few rows until expanded. */
+export function TaskGroups({
+  groups,
+  showPerson = false,
+  limit = 5,
+  empty = "None.",
+}: {
+  groups: { label: string; tone?: "bad" | "warn"; tasks: Task[] }[];
+  showPerson?: boolean;
+  limit?: number;
+  empty?: string;
+}) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const shown = groups.filter((g) => g.tasks.length);
+  if (!shown.length) return <p className="py-2 text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <div className="space-y-5">
+      {shown.map((g) => {
+        const all = open[g.label];
+        return (
+          <div key={g.label}>
+            <h3
+              className={cn(
+                "mb-2 flex items-center text-xs font-semibold uppercase tracking-wide",
+                g.tone === "bad"
+                  ? "text-red-700 dark:text-red-300"
+                  : g.tone === "warn"
+                    ? "text-amber-800 dark:text-amber-300"
+                    : "text-muted-foreground",
+              )}
+            >
+              {g.label}
+              <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-muted px-2 py-0.5 font-sans text-xs font-semibold tabular-nums text-muted-foreground">
+                {g.tasks.length}
+              </span>
+            </h3>
+            <TaskList tasks={all ? g.tasks : g.tasks.slice(0, limit)} showPerson={showPerson} />
+            {g.tasks.length > limit && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="mt-1"
+                onClick={() => setOpen((x) => ({ ...x, [g.label]: !all }))}
+              >
+                {all ? "Show fewer" : `Show all ${g.tasks.length}`}
+              </Button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function TaskRow({
   t,
   showPerson = false,

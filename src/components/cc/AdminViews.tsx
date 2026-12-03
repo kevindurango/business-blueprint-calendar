@@ -19,7 +19,7 @@ import {
   fieldClass,
 } from "./bits";
 import { useCc, useRun } from "./context";
-import { TaskList, TaskRow } from "./TaskRow";
+import { TaskGroups, TaskList, TaskRow } from "./TaskRow";
 import { EventChanges } from "./EventChanges";
 import { EventsWaiting } from "./EventsWaiting";
 
@@ -66,8 +66,13 @@ export function Overview() {
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {fmtDate(m.now)}
       </p>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">Team overview</h1>
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <h1 className="font-display text-3xl font-semibold tracking-tight">Team overview</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {attention.length
+          ? `${plural(attention.length, "task")} need${attention.length === 1 ? "s" : ""} a look today. Start with the list below.`
+          : "Nothing blocked, overdue or due in the next two days."}
+      </p>
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label="Open tasks" value={open.length} />
         <Kpi label="Overdue" value={overdue.length} tone="bad" />
         {toConfirm.length > 0 && (
@@ -78,43 +83,66 @@ export function Overview() {
         <Kpi label="Done in the last 7 days" value={doneWk.length} />
       </div>
       {sched.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-border p-3 text-sm">
-          <span>
-            {plural(sched.length, "scheduled task")} kept out of today's workload until they're due
-            to start · next activates {fmtDate(nextActivation)}
-          </span>
-          <Button size="sm" variant="outline" onClick={() => go({ tab: "future" })}>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {plural(sched.length, "scheduled task")} kept out of today's workload until they're due to
+          start · next activates {fmtDate(nextActivation)} ·{" "}
+          <button
+            type="button"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => go({ tab: "future" })}
+          >
             Future work →
-          </Button>
-        </div>
+          </button>
+        </p>
       )}
 
+      {/* 1. What needs doing today */}
+      <Section
+        title="Needs your attention"
+        count={attention.length}
+        description="Blocked first, then overdue, then past their date, then due in the next two days."
+        className="rounded-3xl border border-border bg-card/60 p-4 sm:p-5"
+      >
+        <TaskGroups
+          showPerson
+          empty="Nothing blocked, overdue or due in the next two days."
+          groups={[
+            { label: "Blocked", tone: "bad", tasks: blocked },
+            { label: "Overdue", tone: "bad", tasks: overdue.filter((t) => t.status !== "blocked") },
+            {
+              label: "Past their date · needs confirmation",
+              tone: "warn",
+              tasks: toConfirm.filter((t) => t.status !== "blocked"),
+            },
+            {
+              label: "Due in the next 2 days",
+              tasks: soon.filter((t) => !late(t) && t.status !== "blocked"),
+            },
+          ]}
+        />
+      </Section>
+
+      {/* 2. Decisions waiting for an admin */}
       <EventsWaiting />
       <EventChanges />
 
+      {/* 3. Everything else */}
       {m.mainTasks.some(isOpen) && (
-        <Section title="Tasks with steps" count={m.mainTasks.filter(isOpen).length}>
-          <p className="mb-2 text-sm text-muted-foreground">
-            Open a task to see every step, who has it, what's locked and where any delay started.
-            The team sees only their own step.
-          </p>
+        <Section
+          title="Tasks with steps"
+          count={m.mainTasks.filter(isOpen).length}
+          description="Open a task to see every step, who has it, what's locked and where any delay started. The team sees only their own step."
+        >
           <TaskList tasks={m.mainTasks.filter(isOpen)} showPerson />
         </Section>
       )}
 
-      <Section title="Needs your attention" count={attention.length}>
-        <TaskList
-          tasks={attention}
-          showPerson
-          empty="Nothing blocked, overdue or due in the next two days."
-        />
-      </Section>
-
       {newTasks.length > 0 && (
-        <Section title="New from the team" count={newTasks.length}>
-          <p className="mb-2 text-sm text-muted-foreground">
-            Tasks team members added for themselves in the last 7 days.
-          </p>
+        <Section
+          title="New from the team"
+          count={newTasks.length}
+          description="Tasks team members added for themselves in the last 7 days."
+        >
           <TaskList tasks={newTasks} showPerson />
         </Section>
       )}

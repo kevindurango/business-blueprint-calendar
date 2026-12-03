@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,9 @@ function loadNav(): Nav {
     return DEFAULT_NAV;
   }
 }
+
+const SETUP_TABS = new Set<AdminTab>(["events", "team-list", "roles"]);
+const FIRST_SETUP_TAB: AdminTab = "events";
 
 export function CommandCentre() {
   const auth = useAuth();
@@ -114,9 +117,9 @@ export function CommandCentre() {
     ["overview", "Team overview"],
     ["people", "People"],
     ["projects", "Projects"],
-    ["events", "Events & workflows"],
     ["future", "Future work", model.scheduledTasks().length],
     ["workload", "Workload & delegate"],
+    ["events", "Events & workflows"],
     ["team-list", "Team list"],
     ["roles", "Roles"],
   ];
@@ -164,24 +167,35 @@ export function CommandCentre() {
               className="mb-6 flex flex-wrap gap-1 border-b border-border"
               aria-label="Command Centre sections"
             >
-              {tabs.map(([id, label, count]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => go({ tab: id })}
-                  className={cn(
-                    "-mb-px border-b-2 px-3 py-2 text-sm font-medium",
-                    nav.tab === id
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {label}
-                  {count ? (
-                    <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs">{count}</span>
-                  ) : null}
-                </button>
-              ))}
+              {tabs.map(([id, label, count]) => {
+                // Everyday pages on the left; setup pages smaller and to the right.
+                const setup = SETUP_TABS.has(id);
+                return (
+                  <Fragment key={id}>
+                    {id === FIRST_SETUP_TAB && (
+                      <span className="hidden self-center pl-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70 sm:ml-auto sm:inline">
+                        Setup
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => go({ tab: id })}
+                      className={cn(
+                        "-mb-px border-b-2 px-3 py-2 font-medium",
+                        setup ? "text-xs" : "text-sm",
+                        nav.tab === id
+                          ? "border-primary text-foreground"
+                          : "border-transparent text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                      {count ? (
+                        <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs">{count}</span>
+                      ) : null}
+                    </button>
+                  </Fragment>
+                );
+              })}
             </nav>
             {nav.tab === "overview" && <Overview />}
             {nav.tab === "people" && <PeopleView />}
