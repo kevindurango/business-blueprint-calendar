@@ -39,5 +39,7 @@ dist-ssr
 supabase/.branches
 supabase/.temp
 
-# Stray screenshots from local testing
-/*.png
+# Stray screenshots from local testing (anywhere except the app's own images)
+*.png
+!public/**/*.png
+!src/**/*.png
