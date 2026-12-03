@@ -1346,8 +1346,8 @@ function YearPlanner({
                     data-drop-date={k}
                     style={{
                       ...(primary ? { touchAction: "none" as const } : {}),
-                      // Room for every band's label when a day is busy.
-                      ...(list.length > 3 ? { minHeight: 16 + list.length * 14 } : {}),
+                      // Bands are equal; on busy days the cell grows so each band still has room for its label.
+                      ...(list.length > 2 ? { minHeight: list.length * 26 } : {}),
                     }}
                     onPointerDown={(ev) => primary && onDragStart(ev, primary, k)}
                     onClick={() => {
@@ -1386,9 +1386,9 @@ function YearPlanner({
                         return (
                           <span
                             key={e.id}
-                            // The first band also sits behind the day number, so it gets that extra height and every
-                            // band keeps room for its own label.
-                            className={`${i === 0 ? "pt-4" : "relative"} block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
+                            // Every event gets an equal share of the cell, whatever its time or length. The first
+                            // band's label is placed against the whole cell (below the day number).
+                            className={`${i === 0 ? "" : "relative"} block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
                             style={{ backgroundColor: teamKindOf(e) ? undefined : colorOn(e, k) }}
                           >
                             {starts && (
@@ -1400,7 +1400,7 @@ function YearPlanner({
                                       // event's band on the busiest day it covers, so it stays in its colour every day.
                                       {
                                         top: "1rem",
-                                        height: `calc((100% - 1rem) / ${busiest(e, byDate, year, m, day, total)})`,
+                                        height: `calc(100% / ${busiest(e, byDate, year, m, day, total)} - 1rem)`,
                                         width: `calc(${runLength(e, byDate, year, m, day, total)} * (100% + 1px))`,
                                         color: ink,
                                       }
@@ -1417,7 +1417,7 @@ function YearPlanner({
                             {city && (
                               <span
                                 className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center overflow-hidden px-px text-[8px] font-semibold leading-[10px]"
-                                style={i === 0 ? { top: "1rem", height: `calc((100% - 1rem) / ${list.length})`, color: ink } : { top: 0, bottom: 0, color: ink }}
+                                style={i === 0 ? { top: "1rem", height: `calc(100% / ${list.length} - 1rem)`, color: ink } : { top: 0, bottom: 0, color: ink }}
                               >
                                 <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center">{city}</span>
                               </span>
