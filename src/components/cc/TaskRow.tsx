@@ -29,7 +29,7 @@ export function TaskList({
 }) {
   if (!tasks.length) return <p className="py-2 text-sm text-muted-foreground">{empty}</p>;
   return (
-    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
       {tasks.map((t) => (
         <TaskRow key={t.id} t={t} showPerson={showPerson} />
       ))}

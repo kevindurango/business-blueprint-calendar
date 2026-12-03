@@ -79,7 +79,7 @@ function PersonForm({ p, onDone }: { p?: Person; onDone: () => void }) {
   const key = p?.id ?? "new";
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.name.trim()) return toast.error("Enter their name");

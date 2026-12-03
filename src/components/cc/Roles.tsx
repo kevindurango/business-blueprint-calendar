@@ -37,7 +37,7 @@ export function RolesView() {
           <Empty>No roles yet. Run the roles set-up SQL, or add them here.</Empty>
         </div>
       ) : (
-        <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+        <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>

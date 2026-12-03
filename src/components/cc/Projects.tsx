@@ -377,7 +377,7 @@ function ProjectPage({ pr }: { pr: Project }) {
 
       <Section title="Who's doing what">
         {whoRows.length ? (
-          <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
@@ -771,7 +771,7 @@ export function ProjectForm({ pr, onDone }: { pr?: Project; onDone: (id?: string
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.name.trim()) return toast.error("Give the project a name");
@@ -967,7 +967,7 @@ function MilestoneForm({ pr, ms, onDone }: { pr: Project; ms?: Milestone; onDone
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.name.trim()) return toast.error("Give the milestone a name");
@@ -1125,7 +1125,7 @@ function ProjectTaskForm({
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.title.trim()) return toast.error("Give the task a title");

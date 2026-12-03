@@ -301,7 +301,7 @@ function FocusCard({ p }: { p: Person }) {
     ).then((ok) => ok && setPicking(false));
   return (
     <Section
-      className="mt-6 rounded-3xl border border-primary/30 bg-primary/5 p-4 sm:p-5"
+      className="mt-6 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5"
       title="Today's focus"
       action={
         !picking && (
@@ -423,7 +423,7 @@ function NewTaskForm({ p, onDone }: { p: Person; onDone: () => void }) {
   const preview = actor.isAdmin && nav.previewId === p.id;
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.title.trim()) return toast.error("Give the task a title");
@@ -572,7 +572,7 @@ function TeamWork({ me }: { me: string }) {
         <details
           key={p.id}
           open={p.id === me}
-          className="rounded-2xl border border-border bg-card p-3"
+          className="rounded-xl border border-border bg-card p-3"
         >
           <summary className="cursor-pointer">
             <span className="font-semibold">

@@ -105,7 +105,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border bg-card p-4",
+        "rounded-xl border border-border bg-card p-4",
         onClick && "cursor-pointer transition hover:border-primary/50",
         className,
       )}
@@ -133,7 +133,7 @@ export function Kpi({ label, value, tone }: { label: string; value: number; tone
   return (
     <div
       className={cn(
-        "rounded-2xl border bg-card p-4",
+        "rounded-xl border bg-card p-4",
         tone === "bad" && value > 0 ? "border-red-200 dark:border-red-900" : "border-border",
       )}
     >
@@ -184,7 +184,7 @@ export const LOAD_BAR = {
 } as const;
 
 export const Empty = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+  <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
     {children}
   </p>
 );

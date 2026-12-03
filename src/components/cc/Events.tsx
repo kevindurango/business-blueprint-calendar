@@ -140,7 +140,7 @@ function CalendarEvents({ data }: { data: EventData }) {
       {!rows.length ? (
         <Empty>No upcoming events in the calendar.</Empty>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+        <div className="overflow-x-auto rounded-xl border border-border bg-card">
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
@@ -303,7 +303,7 @@ function RefEvents({
 }) {
   const run = useEventsRun();
   return (
-    <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
       {events.map((r) => {
         const map = REF_CATEGORY[r.type];
         return (
@@ -625,7 +625,7 @@ function TypesAndTiers({ data }: { data: EventData }) {
           </Card>
         ))}
       </div>
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
@@ -809,7 +809,7 @@ function ToConfirm({ data }: { data: EventData }) {
     return out;
   }, [ref, data.settings]);
   return (
-    <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
+    <ul className="divide-y divide-border rounded-xl border border-border bg-card">
       {flags.map((f, i) => (
         <li key={i} className="px-4 py-2 text-sm">
           <span className="font-medium">{f.where}:</span> {f.text}

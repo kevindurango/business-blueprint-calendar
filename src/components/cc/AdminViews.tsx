@@ -101,7 +101,7 @@ export function Overview() {
         title="Needs your attention"
         count={attention.length}
         description="Blocked first, then overdue, then past their date, then due in the next two days."
-        className="rounded-3xl border border-border bg-card/60 p-4 sm:p-5"
+        className="rounded-xl border border-border bg-card/60 p-4 sm:p-5"
       >
         <TaskGroups
           showPerson
@@ -250,7 +250,7 @@ export function Overview() {
           <summary className="cursor-pointer font-display text-lg font-semibold">
             Removed tasks ({m.data.removed.filter((t) => !t.restricted || actor.isAdmin).length})
           </summary>
-          <ul className="mt-3 divide-y divide-border rounded-2xl border border-border bg-card">
+          <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
             {m.data.removed.map((t) => (
               <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
                 <div>
@@ -467,7 +467,7 @@ export function FutureWork() {
         </div>
       ) : (
         <>
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+          <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-card">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
@@ -511,7 +511,7 @@ export function FutureWork() {
               <p className="-mt-2 mb-2 text-xs text-muted-foreground">
                 in {plural(dayDiff(d) ?? 0, "day")}
               </p>
-              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
                 {ts.map((t) => (
                   <TaskRow key={t.id} t={t} showPerson />
                 ))}
@@ -543,7 +543,7 @@ export function Workload() {
         Task load = open tasks weighted by priority (critical 3, high 2, normal 1, low ½), plus 1
         for each overdue task.
       </p>
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-card">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
@@ -637,7 +637,7 @@ function DelegateForm() {
   }, [f.personId, m]);
   return (
     <form
-      className="grid gap-3 rounded-2xl border border-border bg-card p-4 md:grid-cols-2"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!f.title.trim()) return toast.error("Give the task a title");
