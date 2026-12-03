@@ -1,4 +1,5 @@
 import type { Audience, LeaveStatus, TeamKind } from "./calendar-views";
+import { ruleFor } from "./event-rules";
 
 export type CategoryGroup = "live" | "travel" | "marketing" | "ops";
 
@@ -484,6 +485,12 @@ export const events: CalendarEvent[] = [
     description: "A focused week working alongside your offshore team at WrkPod.",
   },
 ];
+
+// Built-in events get their audience from the "Rules for event" (Platinum only for Dale Direct and the
+// Platinum days). Multi-day conferences mix Platinum and All days, so they're left without one.
+for (const e of events) {
+  if (!e.audience && !e.dayCategories) e.audience = ruleFor(e.category)?.audience;
+}
 
 
 const addDays = (iso: string, n: number) => {
