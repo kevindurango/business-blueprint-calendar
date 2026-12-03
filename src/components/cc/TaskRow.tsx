@@ -68,16 +68,26 @@ export function TaskRow({
           onClick={() => setOpen(!open)}
           aria-expanded={open}
         >
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+          <div
+            className={cn(
+              "text-[15px] font-medium leading-snug",
+              t.status === "done" && "text-muted-foreground line-through",
+              locked && "text-muted-foreground",
+            )}
+          >
+            {t.title}
+          </div>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {locked ? (
               <Pill className="bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                 🔒 Waiting for a previous step
               </Pill>
-            ) : (
+            ) : t.status !== "not_started" ? (
+              // "Not started" is the default, so it isn't shown.
               <StatusPill status={t.status} />
-            )}
+            ) : null}
             <PriorityPill t={t} />
-            <DuePill t={t} text={m.dueText(t)} />
+            {(t.due || t.status === "done") && <DuePill t={t} text={m.dueText(t)} />}
             {adminMode && t.restricted && (
               <Pill className="bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200">
                 Management only
@@ -116,17 +126,7 @@ export function TaskRow({
                 Scheduled · active from {fmtDate(scheduled.date)}
               </Pill>
             )}
-          </div>
-          <div
-            className={cn(
-              "font-medium leading-snug",
-              t.status === "done" && "text-muted-foreground line-through",
-              locked && "text-muted-foreground",
-            )}
-          >
-            {t.title}
-          </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
             {showPerson && <>{person?.name ?? "Unassigned"} · </>}
             {m.where(t)}
             {waiting.length > 0 && (
@@ -140,6 +140,7 @@ export function TaskRow({
             )}
             {t.status === "blocked" && t.blocked_reason && <> · Blocked: {t.blocked_reason}</>}
             {t.status === "done" && t.completed_by && <> · Marked done by {t.completed_by}</>}
+            </span>
           </div>
         </button>
         {adminMode && (

@@ -7,7 +7,7 @@ import { dayDiff, fmtDate, fmtTime, isMonday, plural } from "@/lib/cc/dates";
 import { firstName, isOpen, late, order } from "@/lib/cc/compute";
 import * as act from "@/lib/cc/data";
 import { PRIORITIES, PRIORITY_LABEL, type Person, type Task } from "@/lib/cc/types";
-import { Card, Empty, Label, Section, StatusPill, fieldClass } from "./bits";
+import { Card, CountBadge, Empty, Label, Section, StatusPill, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
 
@@ -141,8 +141,9 @@ function MyWork({ p }: { p: Person }) {
               .filter(([, ts]) => ts.length)
               .map(([title, ts]) => (
                 <div key={title}>
-                  <h3 className="mb-2 text-sm font-semibold">
-                    {title} <span className="font-normal text-muted-foreground">{ts.length}</span>
+                  <h3 className="mb-2 flex items-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {title}
+                    <CountBadge n={ts.length} />
                   </h3>
                   <TaskList tasks={[...ts].sort(order)} />
                 </div>
@@ -213,7 +214,7 @@ function CheckIn({ p }: { p: Person }) {
   return (
     <Card className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold">Daily check-in</h2>
+        <h2 className="font-display text-xl font-semibold tracking-tight">Daily check-in</h2>
         {actor.isAdmin && (
           <Button size="sm" variant="ghost" onClick={() => setForceMonday(!forceMonday)}>
             {forceMonday ? "Show today's version" : "Preview the Monday version"}
@@ -268,7 +269,12 @@ function CheckIn({ p }: { p: Person }) {
           </Button>
         ))}
       </div>
-      <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{text}</pre>
+      <details className="mt-3">
+        <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+          Preview the message
+        </summary>
+        <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs">{text}</pre>
+      </details>
       <Button className="mt-2" onClick={() => void copy()}>
         Copy for Flock
       </Button>
@@ -369,7 +375,7 @@ function FocusCard({ p }: { p: Person }) {
               </span>
               <div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusPill status={t.status} />
+                  {t.status !== "not_started" && <StatusPill status={t.status} />}
                   <span className="font-medium">{t.title}</span>
                 </div>
                 <div className="mt-0.5 text-xs text-muted-foreground">

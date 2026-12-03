@@ -5,7 +5,7 @@ import { firstName } from "@/lib/cc/compute";
 import * as ev from "@/lib/cc/event-actions";
 import { EVENTS_QUERY_KEY, eventChange, useEventData, type EventChange } from "@/lib/cc/events";
 import { leaveByPerson } from "@/lib/cc/schedule";
-import { Card } from "./bits";
+import { Card, CountBadge } from "./bits";
 import { useCc, useRun } from "./context";
 
 /** Calendar events that moved, were renamed or were removed since their project was created.
@@ -28,10 +28,10 @@ export function EventChanges({ projectId }: { projectId?: string }) {
     .filter((c): c is EventChange => !!c);
   if (!changes.length) return null;
   return (
-    <div className="mt-6 space-y-3">
-      <h2 className="font-display text-lg font-semibold">
-        Event changes to review{" "}
-        <span className="text-sm font-normal text-muted-foreground">{changes.length}</span>
+    <div className="mt-10 space-y-3">
+      <h2 className="font-display text-xl font-semibold tracking-tight">
+        Event changes to review
+        <CountBadge n={changes.length} />
       </h2>
       {changes.map((c) => (
         <ChangeCard

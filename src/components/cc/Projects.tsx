@@ -20,7 +20,7 @@ import {
   type ProjectStatus,
   type Task,
 } from "@/lib/cc/types";
-import { Card, Empty, Label, Pill, Section, StatusBar, fieldClass } from "./bits";
+import { Card, CountBadge, Empty, Label, Pill, Section, StatusBar, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
 import { EventChanges } from "./EventChanges";
@@ -409,10 +409,10 @@ function ProjectPage({ pr }: { pr: Project }) {
                         <span className="ml-1 text-xs text-muted-foreground">(lead)</span>
                       )}
                     </td>
-                    <td className="px-3 py-2">{r.c.done}</td>
-                    <td className="px-3 py-2">{r.c.in_progress}</td>
-                    <td className="px-3 py-2">{r.c.not_started}</td>
-                    <td className="px-3 py-2">{r.c.blocked}</td>
+                    <td className={cn("px-3 py-2 tabular-nums", !r.c.done && "text-muted-foreground/50")}>{r.c.done}</td>
+                    <td className={cn("px-3 py-2 tabular-nums", !r.c.in_progress && "text-muted-foreground/50")}>{r.c.in_progress}</td>
+                    <td className={cn("px-3 py-2 tabular-nums", !r.c.not_started && "text-muted-foreground/50")}>{r.c.not_started}</td>
+                    <td className={cn("px-3 py-2 tabular-nums", !r.c.blocked && "text-muted-foreground/50")}>{r.c.blocked}</td>
                     <td className="px-3 py-2 text-red-600">{r.c.overdue || ""}</td>
                     <td className="min-w-[120px] px-3 py-2">
                       <StatusBar c={r.c} />
@@ -711,9 +711,9 @@ function TaskFilters({ ts, mss }: { ts: Task[]; mss: Milestone[] }) {
         <div className="space-y-4">
           {sorted.map(([k, items]) => (
             <div key={k}>
-              <h3 className="mb-2 text-sm font-semibold">
-                {k.slice(k.indexOf("|") + 1)}{" "}
-                <span className="font-normal text-muted-foreground">{items.length}</span>
+              <h3 className="mb-2 flex items-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {k.slice(k.indexOf("|") + 1)}
+                <CountBadge n={items.length} />
               </h3>
               <TaskList tasks={items} showPerson />
             </div>

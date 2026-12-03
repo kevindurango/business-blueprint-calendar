@@ -42,35 +42,50 @@ export function DuePill({ t, text }: { t: Task; text: string }) {
   if (t.status === "done") return null;
   return (
     <Pill
-      className={late(t) ? "bg-red-600 text-white" : "border border-border text-muted-foreground"}
+      className={
+        late(t)
+          ? "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900"
+          : "border border-border text-muted-foreground"
+      }
     >
       {text}
     </Pill>
   );
 }
 
+/** A count beside a heading, e.g. "Needs your attention (46)". */
+export const CountBadge = ({ n }: { n: number }) => (
+  <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-muted px-2 py-0.5 align-middle font-sans text-xs font-semibold tabular-nums text-muted-foreground">
+    {n}
+  </span>
+);
+
+/** A titled block on a page. Sections are spaced well apart so each one reads as its own group. */
 export function Section({
   title,
   count,
   action,
+  description,
   children,
   className,
 }: {
   title: string;
   count?: number;
   action?: ReactNode;
+  description?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={cn("mt-8", className)}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold tracking-tight">
-          {title}
-          {count !== undefined && (
-            <span className="ml-2 text-sm font-normal text-muted-foreground">{count}</span>
-          )}
-        </h2>
+    <section className={cn("mt-10", className)}>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="font-display text-xl font-semibold tracking-tight">
+            {title}
+            {count !== undefined && <CountBadge n={count} />}
+          </h2>
+          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+        </div>
         {action}
       </div>
       {children}
@@ -114,11 +129,18 @@ export function Card({
 }
 
 export function Kpi({ label, value, tone }: { label: string; value: number; tone?: "bad" }) {
+  // Zero is quiet, so the numbers that need a look stand out.
   return (
-    <div className="rounded-2xl border border-border bg-card p-4">
+    <div
+      className={cn(
+        "rounded-2xl border bg-card p-4",
+        tone === "bad" && value > 0 ? "border-red-200 dark:border-red-900" : "border-border",
+      )}
+    >
       <div
         className={cn(
           "font-display text-3xl font-semibold tabular-nums",
+          value === 0 && "text-muted-foreground/60",
           tone === "bad" && value > 0 && "text-red-600",
         )}
       >

@@ -147,7 +147,13 @@ export function CommandCentre() {
           )
         }
       >
-        <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+        <p
+          className={
+            previewName
+              ? "mb-4 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+              : "mb-3 text-xs text-muted-foreground"
+          }
+        >
           {previewName
             ? `Previewing ${previewName}'s worklist. Anything you change is recorded as ${actor.byLabel} for ${firstName(model.person(actor.onBehalfOf))}, never as them.`
             : `Signed in as ${actor.byLabel}.${data.isAdmin ? " Restricted projects and management notes are visible to admins only." : ""}`}
