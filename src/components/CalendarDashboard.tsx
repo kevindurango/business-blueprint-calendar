@@ -1262,9 +1262,14 @@ const COLS = PLANNER_COLS;
 
 
 /** Wall-planner style annual view: one row per month, days aligned by weekday. */
+/** Shown as a dot beside the day number instead of a colour band (as on the printed planner). */
+const DOT_CATEGORIES = new Set(["adventureclub"]);
+/** Coloured in, but with no text: the legend says what they are. */
+const NO_LABEL_CATEGORIES = new Set(["workweek"]);
+
 function YearPlanner({
   year,
-  byDate,
+  byDate: fullByDate,
   absences,
   travelLines = {},
   onSelectDay,
@@ -1280,6 +1285,18 @@ function YearPlanner({
   onSelectMonth: (d: Date) => void;
 } & DragProps) {
   const headerWeekdays = Array.from({ length: COLS }, (_, i) => WEEKDAYS[i % 7]);
+  // Colour bands and labels use the events drawn as bands; dot events are drawn beside the day number.
+  const isDot = (e: CalendarEvent, d: string) => DOT_CATEGORIES.has(categoryOn(e, d)) || DOT_CATEGORIES.has(e.category);
+  const { byDate, dots } = useMemo(() => {
+    const bands: ByDate = {};
+    const dotMap: ByDate = {};
+    for (const [d, list] of Object.entries(fullByDate)) {
+      bands[d] = list.filter((e) => !isDot(e, d));
+      dotMap[d] = list.filter((e) => isDot(e, d));
+    }
+    return { byDate: bands, dots: dotMap };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullByDate]);
 
   return (
     <div className="-mx-1 overflow-x-auto pb-2">
@@ -1325,9 +1342,12 @@ function YearPlanner({
                 }
                 const k = isoOf(year, m, day);
                 const list = byDate[k] ?? [];
-                const primary = list[0];
-                const primaryCat = primary
-                  ? (categoryById[categoryOn(primary, k)] ?? categoryById[primary.category])
+                const all = fullByDate[k] ?? [];
+                const dayDots = dots[k] ?? [];
+                const primary = all[0]; // what a drag picks up
+                const bandTop = list[0];
+                const primaryCat = bandTop
+                  ? (categoryById[categoryOn(bandTop, k)] ?? categoryById[bandTop.category])
                   : undefined;
 
 
@@ -1356,7 +1376,7 @@ function YearPlanner({
                         onKeyboardMove(primary, k);
                       }
                     }}
-                    title={[...list.map((e) => teamKindOf(e) ? teamDetailsHint(e) : eventAudienceHint(e)), ...(absences[k] ?? []).map(teamLabel), ...(travelLines[k] ?? []).map(teamLabel)].join(" · ")}
+                    title={[...all.map((e) => teamKindOf(e) ? teamDetailsHint(e) : eventAudienceHint(e)), ...(absences[k] ?? []).map(teamLabel), ...(travelLines[k] ?? []).map(teamLabel)].join(" · ")}
                     className={`relative flex min-h-16 flex-col border-l border-border/50 text-left align-top transition-colors first:border-l-0 hover:bg-secondary/70 ${
                       primary ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
                     } ${
@@ -1398,7 +1418,10 @@ function YearPlanner({
                             lines = 1;
                           }
                         } else {
-                          const seg = e.short ? labelSegment(e, byDate, year, m, day, total) : null;
+                          const seg =
+                            e.short && !NO_LABEL_CATEGORIES.has(categoryOn(e, k)) && !NO_LABEL_CATEGORIES.has(e.category)
+                              ? labelSegment(e, byDate, year, m, day, total)
+                              : null;
                           if (seg) {
                             if (seg.start === day) {
                               text = e.short;
@@ -1444,8 +1467,8 @@ function YearPlanner({
                       className="relative z-10 block h-4 w-full shrink-0 text-center text-[10px] font-semibold leading-4"
                       style={{
                         color:
-                          primary && teamKindOf(primary)
-                            ? teamKindOf(primary) === "travel" ? "var(--team-light-text)" : "var(--team-dark-text)"
+                          bandTop && teamKindOf(bandTop)
+                            ? teamKindOf(bandTop) === "travel" ? "var(--team-light-text)" : "var(--team-dark-text)"
                             : primaryCat?.text === "light"
                             ? "oklch(0.99 0 0)"
                             : "oklch(0.22 0.03 220)",
@@ -1457,7 +1480,21 @@ function YearPlanner({
                       }}
 
                     >
-                      <span className={`inline-flex size-4 items-center justify-center ${absences[k]?.length ? "absence-circle-on-color" : ""}`}>{day}</span>
+                      <span className={`relative inline-flex size-4 items-center justify-center ${absences[k]?.length ? "absence-circle-on-color" : ""}`}>
+                        {day}
+                        {dayDots.length > 0 && (
+                          <span className="absolute left-full top-[3px] ml-px flex gap-px">
+                            {dayDots.map((e) => (
+                              <span
+                                key={e.id}
+                                aria-label={e.title}
+                                className="block size-[6px] rounded-full ring-1 ring-white/70"
+                                style={{ backgroundColor: colorOn(e, k) }}
+                              />
+                            ))}
+                          </span>
+                        )}
+                      </span>
                     </span>
 
                   </div>
