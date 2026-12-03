@@ -132,11 +132,18 @@ export function AddEventDialog({
   const [form, setForm] = useState(empty);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Adding starts with just the main details; editing an event shows everything.
+  const [showMore, setShowMore] = useState(false);
+  // A problem in a hidden field opens the full form so it can be fixed.
+  useEffect(() => {
+    if (error) setShowMore(true);
+  }, [error]);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
     setIsSubmitting(false);
+    setShowMore(!!event);
     const startDate = date ?? "";
     const endDate = rangeEnd && rangeEnd > startDate ? rangeEnd : startDate;
     if (event) {
@@ -186,6 +193,27 @@ export function AddEventDialog({
       GROUPS.map((g) => ({ ...g, types: getEventTypes(g.id) })).filter((g) => g.types.length),
     [],
   );
+  /** One line describing what's pre-filled behind "Edit more details". */
+  const moreSummary = useMemo(() => {
+    const parts: string[] = [];
+    const cals = form.showIn.length === AUDIENCES.length ? "All calendars" : form.showIn.length ? form.showIn.map(audienceLabel).join(", ") : "Master only";
+    if (form.group === "live") {
+      parts.push(form.location || "No location", AUDIENCE_LABEL[form.audience] === "All" ? "All members" : AUDIENCE_LABEL[form.audience]);
+      if (form.timeZone) parts.push(form.timeZone);
+      if (form.url) parts.push(`Link: ${form.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}`);
+    } else if (form.group === "marketing") {
+      parts.push(form.platforms.length ? form.platforms.join(", ") : "No platforms yet");
+      if (form.url) parts.push("Drive link added");
+    } else if (form.group === "travel") {
+      parts.push(form.destination ? `Where: ${form.destination}` : "Where and why: optional");
+    } else {
+      parts.push(form.why || form.who ? "Why / who added" : "Why and who: optional");
+      if (form.timeZone) parts.push(form.timeZone);
+    }
+    if (form.group !== "travel") parts.unshift(cals);
+    return parts.join(" · ");
+  }, [form]);
+
   const repeatList = useMemo(
     () => (event ? [form.startDate] : repeatDates(form.startDate, form.repeat, form.repeatUntil)),
     [event, form.startDate, form.repeat, form.repeatUntil],
@@ -321,9 +349,6 @@ export function AddEventDialog({
 
         <form onSubmit={submit} className="flex flex-col gap-4">
           <fieldset disabled={isSubmitting} className="contents">
-            <div className="grid gap-2"><Label>Show in</Label><div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-              {AUDIENCES.map((id) => <label key={id} className="flex items-center gap-2 text-sm"><Checkbox checked={form.showIn.includes(id)} onCheckedChange={(checked) => setForm((f) => ({ ...f, showIn: checked ? [...f.showIn, id] : f.showIn.filter((v) => v !== id) }))} />{audienceLabel(id)}</label>)}
-            </div></div>
             <div className="grid gap-2">
               <Label>Event type</Label>
               <Select
@@ -411,6 +436,69 @@ export function AddEventDialog({
 
             )}
 
+            {form.group !== "travel" && form.group !== "marketing" && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="start">Start time</Label>
+                <Input
+                  id="start"
+                  type="time"
+                  value={form.start}
+                  onChange={(e) => setForm({ ...form, start: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="end">End time</Label>
+                <Input
+                  id="end"
+                  type="time"
+                  value={form.end}
+                  onChange={(e) => setForm({ ...form, end: e.target.value })}
+                />
+              </div>
+            </div>
+            )}
+
+            {form.group !== "ops" && form.group !== "travel" && (
+              <div className="grid gap-2">
+                <Label htmlFor="title">Event title / topic (optional)</Label>
+                <Input
+                  id="title"
+                  maxLength={120}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Q3 pipeline deep dive"
+                />
+              </div>
+            )}
+
+            {form.group === "travel" && (
+              <div className="grid gap-2">
+                  <Label htmlFor="travelWho">Who</Label>
+                  <Input
+                    id="travelWho"
+                    maxLength={150}
+                    required
+                    value={form.who}
+                    onChange={(e) => setForm({ ...form, who: e.target.value })}
+                    placeholder="Dale Beaumont"
+                  />
+                </div>
+            )}
+
+            {form.group === "ops" && (
+                <div className="grid gap-2">
+                  <Label htmlFor="what">What (meeting title / topic)</Label>
+                  <Input
+                    id="what"
+                    maxLength={120}
+                    value={form.what}
+                    onChange={(e) => setForm({ ...form, what: e.target.value })}
+                    placeholder="Quarterly planning session"
+                  />
+                </div>
+            )}
+
             {!event && form.group !== "travel" && (
               <div className="grid gap-2 rounded-md border p-3">
                 <div className="grid grid-cols-2 gap-3">
@@ -452,16 +540,36 @@ export function AddEventDialog({
               </div>
             )}
 
-            {form.group !== "ops" && form.group !== "travel" && (
-              <div className="grid gap-2">
-                <Label htmlFor="title">Event title / topic (optional)</Label>
-                <Input
-                  id="title"
-                  maxLength={120}
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  placeholder="Q3 pipeline deep dive"
-                />
+            {!showMore && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
+                <span className="min-w-0">{moreSummary}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowMore(true)}>
+                  Edit more details
+                </Button>
+              </div>
+            )}
+
+            {showMore && (
+              <>
+            <div className="grid gap-2"><Label>Show in</Label><div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+              {AUDIENCES.map((id) => <label key={id} className="flex items-center gap-2 text-sm"><Checkbox checked={form.showIn.includes(id)} onCheckedChange={(checked) => setForm((f) => ({ ...f, showIn: checked ? [...f.showIn, id] : f.showIn.filter((v) => v !== id) }))} />{audienceLabel(id)}</label>)}
+            </div></div>
+            {form.group !== "travel" && form.group !== "marketing" && (
+              <div className="grid gap-2 sm:max-w-[50%]">
+                <Label>Time zone</Label>
+                <Select value={form.timeZone || "none"} onValueChange={(v) => setForm({ ...form, timeZone: (v === "none" ? "" : v) as TimeZoneLabel })}>
+                  <SelectTrigger aria-label="Time zone">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not set</SelectItem>
+                    {TIME_ZONES.map((z) => (
+                      <SelectItem key={z} value={z}>
+                        {z.replace(" time", "")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             )}
 
@@ -525,17 +633,6 @@ export function AddEventDialog({
             {form.group === "travel" && (
               <>
                 <div className="grid gap-2">
-                  <Label htmlFor="travelWho">Who</Label>
-                  <Input
-                    id="travelWho"
-                    maxLength={150}
-                    required
-                    value={form.who}
-                    onChange={(e) => setForm({ ...form, who: e.target.value })}
-                    placeholder="Dale Beaumont"
-                  />
-                </div>
-                <div className="grid gap-2">
                   <Label htmlFor="destination">Where (optional)</Label>
                   <Input
                     id="destination"
@@ -592,16 +689,6 @@ export function AddEventDialog({
             {form.group === "ops" && (
               <>
                 <div className="grid gap-2">
-                  <Label htmlFor="what">What (meeting title / topic)</Label>
-                  <Input
-                    id="what"
-                    maxLength={120}
-                    value={form.what}
-                    onChange={(e) => setForm({ ...form, what: e.target.value })}
-                    placeholder="Quarterly planning session"
-                  />
-                </div>
-                <div className="grid gap-2">
                   <Label htmlFor="why">Why (objective / purpose)</Label>
                   <Textarea
                     id="why"
@@ -647,43 +734,7 @@ export function AddEventDialog({
               </div>
             )}
 
-            {form.group !== "travel" && form.group !== "marketing" && (
-            <div className="grid grid-cols-3 gap-3">
-              <div className="grid gap-2">
-                <Label htmlFor="start">Start time</Label>
-                <Input
-                  id="start"
-                  type="time"
-                  value={form.start}
-                  onChange={(e) => setForm({ ...form, start: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="end">End time</Label>
-                <Input
-                  id="end"
-                  type="time"
-                  value={form.end}
-                  onChange={(e) => setForm({ ...form, end: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label>Time zone</Label>
-                <Select value={form.timeZone || "none"} onValueChange={(v) => setForm({ ...form, timeZone: (v === "none" ? "" : v) as TimeZoneLabel })}>
-                  <SelectTrigger aria-label="Time zone">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Not set</SelectItem>
-                    {TIME_ZONES.map((z) => (
-                      <SelectItem key={z} value={z}>
-                        {z.replace(" time", "")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+              </>
             )}
 
             {error && <p className="text-sm text-destructive">{error}</p>}
