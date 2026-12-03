@@ -3,7 +3,7 @@ import { calendarColors, colorIdOn } from "@/lib/calendar-colors";
 import { AllColors, ColorChip } from "@/components/CalendarColorControls";
 import { PDF_HIDE_CLASS, exportElementToPdf, pdfFileName } from "@/lib/export-pdf";
 import { exportCalendarToDocx } from "@/lib/export-docx";
-import { PLANNER_COLS, labelStartsOn, runLength } from "@/lib/year-planner";
+import { PLANNER_COLS, labelSegment, runLength } from "@/lib/year-planner";
 import { cityLabel, sortDay } from "@/lib/day-order";
 import {
   DropdownMenu,
@@ -276,7 +276,11 @@ export function CalendarDashboard() {
       }
     }
     // Stack each day by time: multi-day and all-day events first, then morning before afternoon.
-    for (const d of Object.keys(map)) map[d] = sortDay(map[d]);
+    const shift = (d: string, n: number) => key(addDays(parseISO(d), n));
+    for (const d of Object.keys(map)) {
+      const near = [...(map[shift(d, -1)] ?? []), ...(map[shift(d, 1)] ?? [])].map(seriesIdOf);
+      map[d] = sortDay(map[d], (e) => near.includes(seriesIdOf(e)));
+    }
     return map;
   }, [customEvents, deletedIds]);
   const byDate = useMemo<ByDate>(() => Object.fromEntries(Object.entries(allByDate).map(([d, list]) => [d, list.filter((e) => visibleIn(e, calendarView) && !hidden.has(colorIdOn(e, d, calendarView)))]).filter(([, list]) => list.length)), [allByDate, calendarView, hidden]);
@@ -1256,13 +1260,6 @@ function MonthGrid({
 
 const COLS = PLANNER_COLS;
 
-/** The most events on any day an event's label spans (in this month row). */
-function busiest(e: CalendarEvent, byDate: ByDate, year: number, month: number, day: number, total: number) {
-  const run = runLength(e, byDate, year, month, day, total);
-  let most = 1;
-  for (let d = day; d < day + run; d++) most = Math.max(most, (byDate[isoOf(year, month, d)] ?? []).length);
-  return most;
-}
 
 /** Wall-planner style annual view: one row per month, days aligned by weekday. */
 function YearPlanner({
@@ -1373,55 +1370,66 @@ function YearPlanner({
                     {/* equal-height colour split across the whole cell, each
                         event's label kept inside its own colour band */}
                     <span className="pointer-events-none absolute inset-0 flex flex-col">
+                      {list.map((e) => (
+                        // Every event gets an equal share of the cell, whatever its time or length.
+                        <span
+                          key={e.id}
+                          className={`block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
+                          style={{ backgroundColor: teamKindOf(e) ? undefined : colorOn(e, k) }}
+                        />
+                      ))}
+                      {/* Labels sit in their own band, centred, and cut off with "…" rather than spilling out.
+                          The top band shares its space with the day number, so its label starts below it. */}
                       {list.map((e, i) => {
-                        const cat =
-                          categoryById[categoryOn(e, k)] ?? categoryById[e.category];
-                        const starts = teamKindOf(e) ? day === 1 || !(byDate[isoOf(year, m, day - 1)] ?? []).some((other) => seriesIdOf(other) === seriesIdOf(e)) : labelStartsOn(e, byDate, year, m, day);
-                        const city = !starts ? cityLabel(e) : null;
+                        const cat = categoryById[categoryOn(e, k)] ?? categoryById[e.category];
                         const ink = teamKindOf(e) ? "inherit" : cat?.text === "light" ? "oklch(0.99 0 0)" : "oklch(0.22 0.03 220)";
+                        const band = (bi: number, n: number) =>
+                          bi === 0
+                            ? { top: "0.75rem", height: `max(9px, calc(100% / ${n} - 0.75rem))` }
+                            : { top: `calc(100% * ${bi} / ${n})`, height: `calc(100% / ${n})` };
+                        let text: React.ReactNode = null;
+                        let box: React.CSSProperties | null = null;
+                        let lines = 2; // a second line when the band has room for it
+                        if (teamKindOf(e)) {
+                          const starts = day === 1 || !(byDate[isoOf(year, m, day - 1)] ?? []).some((other) => seriesIdOf(other) === seriesIdOf(e));
+                          if (starts) {
+                            text = <TeamFirstName event={e} />;
+                            box = { ...band(i, list.length), width: `calc(${runLength(e, byDate, year, m, day, total)} * (100% + 1px))` };
+                            lines = 1;
+                          }
+                        } else {
+                          const seg = e.short ? labelSegment(e, byDate, year, m, day, total) : null;
+                          if (seg) {
+                            if (seg.start === day) {
+                              text = e.short;
+                              box = { ...band(seg.i, seg.n), width: `calc(${seg.len} * (100% + 1px))` };
+                              if (seg.i === 0 && seg.n > 2) lines = 1;
+                            }
+                          } else {
+                            const city = cityLabel(e);
+                            if (city) {
+                              text = city;
+                              box = { ...band(i, list.length), width: "100%" };
+                              lines = 1;
+                            }
+                          }
+                        }
+                        if (!box) return null;
                         return (
                           <span
-                            key={e.id}
-                            // Every event gets an equal share of the cell, whatever its time or length. The first
-                            // band's label is placed against the whole cell (below the day number).
-                            className={`${i === 0 ? "" : "relative"} block flex-1 ${teamKindOf(e) ? teamAppearance(e) : ""}`}
-                            style={{ backgroundColor: teamKindOf(e) ? undefined : colorOn(e, k) }}
+                            key={`label-${e.id}`}
+                            className={`pointer-events-none absolute left-0 z-10 flex items-center justify-center overflow-hidden px-0.5 text-[8px] font-semibold leading-[9px] ${teamKindOf(e) || !e.short || !labelSegment(e, byDate, year, m, day, total) ? "" : "uppercase tracking-wide"}`}
+                            style={{ ...box, color: ink }}
                           >
-                            {starts && (
-                              <span
-                                className="pointer-events-none absolute left-0 z-10 flex items-center justify-center overflow-hidden whitespace-nowrap px-0.5 text-[8px] font-semibold uppercase leading-[9px] tracking-wide"
-                                style={
-                                  i === 0
-                                    ? // Measured against the whole cell: below the day number, and as tall as this
-                                      // event's band on the busiest day it covers, so it stays in its colour every day.
-                                      {
-                                        top: "0.75rem",
-                                        height: `max(9px, calc(100% / ${busiest(e, byDate, year, m, day, total)} - 0.75rem))`,
-                                        width: `calc(${runLength(e, byDate, year, m, day, total)} * (100% + 1px))`,
-                                        color: ink,
-                                      }
-                                    : { top: 0, bottom: 0, width: `calc(${runLength(e, byDate, year, m, day, total)} * 100%)`, color: ink }
-                                }
-                              >
-                                {/* centred, and cut off with "…" rather than spilling out */}
-                                <span className={`block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center ${teamKindOf(e) ? "normal-case" : ""}`}>
-                                  {teamKindOf(e) ? <TeamFirstName event={e} /> : e.short}
-                                </span>
-
-                              </span>
-                            )}
-                            {city && (
-                              <span
-                                className="pointer-events-none absolute inset-x-0 z-10 flex items-center justify-center overflow-hidden px-px text-[8px] font-semibold leading-[9px]"
-                                style={i === 0 ? { top: "0.75rem", height: `max(9px, calc(100% / ${list.length} - 0.75rem))`, color: ink } : { top: 0, bottom: 0, color: ink }}
-                              >
-                                <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap text-center">{city}</span>
-                              </span>
-                            )}
+                            <span
+                              className={`w-full overflow-hidden text-ellipsis text-center ${lines === 1 ? "block whitespace-nowrap" : "break-words"} ${teamKindOf(e) ? "normal-case" : ""}`}
+                              style={lines > 1 ? { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: lines } : undefined}
+                            >
+                              {text}
+                            </span>
                           </span>
                         );
                       })}
-
                     </span>
 
                     {travelLines[k]?.length ? (

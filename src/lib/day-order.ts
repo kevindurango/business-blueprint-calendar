@@ -1,5 +1,5 @@
 // How events stack within one day, and the short city label shown on sales events in the year view.
-import type { CalendarEvent } from "@/lib/events";
+import { seriesIdOf, type CalendarEvent } from "@/lib/events";
 import { ruleFor } from "@/lib/event-rules";
 
 /** Minutes after midnight of an event's start, from its time text ("10:00 – 11:30 (Sydney time)",
@@ -29,10 +29,14 @@ const isMultiDay = (e: CalendarEvent) => !!e.endDate && e.endDate !== e.date;
 /** Order within a day: events running over several days first (so their bands line up from day to day),
  *  then all-day events, then by start time (morning on top, afternoon below), then events with no time;
  *  team entries (leave, travel, birthdays) last. Ties keep their existing order. */
-export function sortDay(list: CalendarEvent[]): CalendarEvent[] {
+export function sortDay(
+  list: CalendarEvent[],
+  /** Also multi-day: events saved as separate days in a series (the day before or after has one too). */
+  continues: (e: CalendarEvent) => boolean = () => false,
+): CalendarEvent[] {
   const rank = (e: CalendarEvent): [number, number, string] => {
     if (e.teamKind) return [4, 0, ""];
-    if (isMultiDay(e)) return [0, 0, e.date];
+    if (isMultiDay(e) || continues(e)) return [0, 0, `${isMultiDay(e) ? e.date : ""}|${seriesIdOf(e)}`];
     const mins = startMinutes(e);
     if (mins !== null) return [2, mins, ""];
     return /^all\b/i.test(e.time ?? "") ? [1, 0, ""] : [3, 0, ""];

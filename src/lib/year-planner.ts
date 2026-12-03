@@ -38,3 +38,47 @@ export function labelStartsOn(e: CalendarEvent, byDate: ByDate, year: number, mo
     hasSeriesOn(byDate, e, isoOf(year, month, day + 1));
   return Boolean(e.short && multiDay && (day === 1 || !hasSeriesOn(byDate, e, isoOf(year, month, day - 1))));
 }
+
+export interface LabelSegment {
+  /** First day and number of days the label covers. */
+  start: number;
+  len: number;
+  /** The event's band on those days: its position and the number of events. */
+  i: number;
+  n: number;
+}
+
+/** Where a multi-day event's label goes in this month row: over the longest stretch of days where its colour
+ *  band is in the same place (same position, same number of events) and has room for text below the day number.
+ *  Null for single-day events. */
+export function labelSegment(
+  e: CalendarEvent,
+  byDate: ByDate,
+  year: number,
+  month: number,
+  day: number,
+  total: number,
+): LabelSegment | null {
+  const sid = seriesIdOf(e);
+  const listOn = (d: number) => byDate[isoOf(year, month, d)] ?? [];
+  const has = (d: number) => d >= 1 && d <= total && listOn(d).some((o) => seriesIdOf(o) === sid);
+  if (!has(day)) return null;
+  let rs = day;
+  while (has(rs - 1)) rs -= 1;
+  let re = day;
+  while (has(re + 1)) re += 1;
+  if (rs === re && !(e.endDate && e.endDate !== e.date)) return null;
+  const segs: LabelSegment[] = [];
+  for (let d = rs; d <= re; d++) {
+    const list = listOn(d);
+    const i = list.findIndex((o) => seriesIdOf(o) === sid);
+    const last = segs[segs.length - 1];
+    if (last && last.i === i && last.n === list.length) last.len += 1;
+    else segs.push({ start: d, len: 1, i, n: list.length });
+  }
+  // The top band shares its space with the day number, so it only has room for text with one or two events.
+  const fits = (s: LabelSegment) => s.i > 0 || s.n <= 2;
+  return [...segs].sort(
+    (a, b) => Number(fits(b)) - Number(fits(a)) || b.len - a.len || a.start - b.start,
+  )[0];
+}
