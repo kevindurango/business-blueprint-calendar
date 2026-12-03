@@ -127,19 +127,19 @@ export function TaskRow({
               </Pill>
             )}
             <span className="text-xs text-muted-foreground">
-            {showPerson && <>{person?.name ?? "Unassigned"} · </>}
-            {m.where(t)}
-            {waiting.length > 0 && (
-              <>
-                {" "}
-                · Waiting for{" "}
-                {waiting
-                  .map((p) => `${firstName(m.person(p.person_id)) || "someone"}: ${p.title}`)
-                  .join("; ")}
-              </>
-            )}
-            {t.status === "blocked" && t.blocked_reason && <> · Blocked: {t.blocked_reason}</>}
-            {t.status === "done" && t.completed_by && <> · Marked done by {t.completed_by}</>}
+              {showPerson && <>{person?.name ?? "Unassigned"} · </>}
+              {m.where(t)}
+              {waiting.length > 0 && (
+                <>
+                  {" "}
+                  · Waiting for{" "}
+                  {waiting
+                    .map((p) => `${firstName(m.person(p.person_id)) || "someone"}: ${p.title}`)
+                    .join("; ")}
+                </>
+              )}
+              {t.status === "blocked" && t.blocked_reason && <> · Blocked: {t.blocked_reason}</>}
+              {t.status === "done" && t.completed_by && <> · Marked done by {t.completed_by}</>}
             </span>
           </div>
         </button>

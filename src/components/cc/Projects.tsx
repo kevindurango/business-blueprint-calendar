@@ -409,10 +409,38 @@ function ProjectPage({ pr }: { pr: Project }) {
                         <span className="ml-1 text-xs text-muted-foreground">(lead)</span>
                       )}
                     </td>
-                    <td className={cn("px-3 py-2 tabular-nums", !r.c.done && "text-muted-foreground/50")}>{r.c.done}</td>
-                    <td className={cn("px-3 py-2 tabular-nums", !r.c.in_progress && "text-muted-foreground/50")}>{r.c.in_progress}</td>
-                    <td className={cn("px-3 py-2 tabular-nums", !r.c.not_started && "text-muted-foreground/50")}>{r.c.not_started}</td>
-                    <td className={cn("px-3 py-2 tabular-nums", !r.c.blocked && "text-muted-foreground/50")}>{r.c.blocked}</td>
+                    <td
+                      className={cn(
+                        "px-3 py-2 tabular-nums",
+                        !r.c.done && "text-muted-foreground/50",
+                      )}
+                    >
+                      {r.c.done}
+                    </td>
+                    <td
+                      className={cn(
+                        "px-3 py-2 tabular-nums",
+                        !r.c.in_progress && "text-muted-foreground/50",
+                      )}
+                    >
+                      {r.c.in_progress}
+                    </td>
+                    <td
+                      className={cn(
+                        "px-3 py-2 tabular-nums",
+                        !r.c.not_started && "text-muted-foreground/50",
+                      )}
+                    >
+                      {r.c.not_started}
+                    </td>
+                    <td
+                      className={cn(
+                        "px-3 py-2 tabular-nums",
+                        !r.c.blocked && "text-muted-foreground/50",
+                      )}
+                    >
+                      {r.c.blocked}
+                    </td>
                     <td className="px-3 py-2 text-red-600">{r.c.overdue || ""}</td>
                     <td className="min-w-[120px] px-3 py-2">
                       <StatusBar c={r.c} />
