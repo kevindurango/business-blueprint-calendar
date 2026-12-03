@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { dayDiff, fmtDate, fmtTime } from "@/lib/cc/dates";
-import { firstName, isOpen } from "@/lib/cc/compute";
+import { firstName, isOpen, late } from "@/lib/cc/compute";
 import * as act from "@/lib/cc/data";
 import {
   PRIORITIES,
@@ -114,7 +114,15 @@ export function TaskRow({
     adminMode && steps.length ? steps.map((x) => m.delayCause(x)).find(Boolean) : null;
 
   return (
-    <li id={`task-${t.id}`} className={cn("bg-card", locked && "bg-muted/40")}>
+    <li
+      id={`task-${t.id}`}
+      className={cn(
+        "bg-card",
+        locked && "bg-muted/40",
+        // Overdue rows carry a bar down the left so they're seen first in any list.
+        late(t) && !t.needs_confirmation && "border-l-4 border-l-[var(--bb-orange-deep)]",
+      )}
+    >
       <div className="flex items-start gap-3 px-4 py-3">
         <button
           type="button"

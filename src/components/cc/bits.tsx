@@ -41,7 +41,16 @@ export function PriorityPill({ t }: { t: Task }) {
 export function DuePill({ t, text }: { t: Task; text: string }) {
   if (t.status === "done") return null;
   return (
-    <Pill className={late(t) ? "cc-tone-bad" : "border border-border text-muted-foreground"}>
+    <Pill
+      className={
+        // Overdue stands out most; past dates that only need confirming are a step quieter.
+        late(t)
+          ? t.needs_confirmation
+            ? "cc-tone-warn"
+            : "cc-tone-solid-bad font-bold"
+          : "border border-border text-muted-foreground"
+      }
+    >
       {text}
     </Pill>
   );
@@ -128,7 +137,9 @@ export function Kpi({ label, value, tone }: { label: string; value: number; tone
     <div
       className={cn(
         "rounded-xl border bg-card p-4",
-        tone === "bad" && value > 0 ? "border-[var(--bb-orange-deep)]/40" : "border-border",
+        tone === "bad" && value > 0
+          ? "border-[var(--bb-orange-deep)] bg-[color-mix(in_srgb,var(--bb-orange-deep)_8%,white)]"
+          : "border-border",
       )}
     >
       <div

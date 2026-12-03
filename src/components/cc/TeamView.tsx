@@ -7,7 +7,7 @@ import { dayDiff, fmtDate, fmtTime, isMonday, plural } from "@/lib/cc/dates";
 import { firstName, isOpen, late, order } from "@/lib/cc/compute";
 import * as act from "@/lib/cc/data";
 import { PRIORITIES, PRIORITY_LABEL, type Person, type Task } from "@/lib/cc/types";
-import { Card, CountBadge, Empty, Label, Section, StatusPill, fieldClass } from "./bits";
+import { Card, CountBadge, Empty, Label, Section, StatusBar, StatusPill, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
 
@@ -52,6 +52,9 @@ export function TeamView() {
 function PersonWork({ p }: { p: Person }) {
   const { m, nav, go } = useCc();
   const s = m.stats(p.id);
+  // Past dates that only need confirming aren't counted as overdue here (they're shown separately).
+  const toConfirm = s.overdue.filter((t) => t.needs_confirmation).length;
+  const overdue = s.overdue.length - toConfirm;
   return (
     <div>
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -59,9 +62,20 @@ function PersonWork({ p }: { p: Person }) {
       </p>
       <h1 className="font-display text-2xl font-semibold tracking-tight">Hi {firstName(p)}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        {s.open
-          ? `${plural(s.open, "open task")}, ${s.overdue.length} overdue, ${s.bl} blocked.`
-          : "You have no open tasks."}
+        {s.open ? (
+          <>
+            {plural(s.open, "open task")},{" "}
+            <span className={cn(overdue > 0 && "font-bold text-[var(--bb-bad-ink)]")}>
+              {overdue} overdue
+            </span>
+            {toConfirm > 0 && (
+              <span className="text-[var(--bb-warn-ink)]">, {toConfirm} to confirm</span>
+            )}
+            , {s.bl} blocked.
+          </>
+        ) : (
+          "You have no open tasks."
+        )}
       </p>
       <div className="mt-4 flex gap-1 rounded-full border border-border bg-surface p-1 w-fit">
         <Button
@@ -78,10 +92,10 @@ function PersonWork({ p }: { p: Person }) {
           variant={nav.teamTab === "team" ? "default" : "ghost"}
           onClick={() => go({ teamTab: "team" })}
         >
-          Team work
+          Projects
         </Button>
       </div>
-      {nav.teamTab === "team" ? <TeamWork me={p.id} /> : <MyWork p={p} />}
+      {nav.teamTab === "team" ? <MyProjects me={p.id} /> : <MyWork p={p} />}
     </div>
   );
 }
@@ -552,54 +566,133 @@ function NewTaskForm({ p, onDone }: { p: Person; onDone: () => void }) {
   );
 }
 
-function TeamWork({ me }: { me: string }) {
+/** The projects this person is involved in: they lead it, own one of its milestones or have a task in it.
+ *  Each shows its progress, and its open work by person (the team's own tasks, not management-only ones). */
+function MyProjects({ me }: { me: string }) {
   const { m } = useCc();
-  const work = m.tasks.filter(
-    (t) => !t.restricted && isOpen(t) && !m.isScheduled(t) && t.person_id,
-  );
-  const byPerson = m.people
-    .map((p) => ({ p, ts: work.filter((t) => t.person_id === p.id).sort(order) }))
-    .filter((x) => x.ts.length);
-  if (!byPerson.length)
+  const involved = m.projects
+    .filter(
+      (pr) =>
+        pr.status !== "cancelled" &&
+        (pr.lead_id === me ||
+          m.projMs(pr.id).some((x) => x.owner_id === me) ||
+          m.projTasks(pr.id).some((t) => t.person_id === me)),
+    )
+    .sort(
+      (a, b) =>
+        Number(a.status === "completed") - Number(b.status === "completed") ||
+        (a.target ?? "9999").localeCompare(b.target ?? "9999") ||
+        a.name.localeCompare(b.name),
+    );
+  if (!involved.length)
     return (
       <div className="mt-6">
-        <Empty>No open team work right now.</Empty>
+        <Empty>You're not part of any project yet.</Empty>
       </div>
     );
   return (
-    <div className="mt-6 space-y-2">
-      {byPerson.map(({ p, ts }) => (
-        <details
-          key={p.id}
-          open={p.id === me}
-          className="rounded-xl border border-border bg-card p-3"
-        >
-          <summary className="cursor-pointer">
-            <span className="font-semibold">
-              {p.name}
-              {p.id === me && " (you)"}
-            </span>{" "}
-            <span className="text-sm text-muted-foreground">
-              {ts.length} open · {ts.filter((t) => t.status === "in_progress").length} in progress ·{" "}
-              {ts.filter((t) => t.status === "blocked").length} blocked
-            </span>
-          </summary>
-          <ul className="mt-2 space-y-2">
-            {ts.map((t) => (
-              <li key={t.id} className="text-sm">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusPill status={t.status} />
-                  <span className={cn(late(t) && "text-[var(--bb-bad-ink)]")}>{t.title}</span>
+    <Section
+      title="My projects"
+      count={involved.length}
+      description="Projects you lead, own a milestone in, or have tasks in."
+    >
+      <div className="space-y-3">
+        {involved.map((pr) => {
+          const ts = m.projTasks(pr.id).filter((t) => !t.restricted);
+          const c = m.counts(ts);
+          const open = ts.filter((t) => isOpen(t) && !m.isScheduled(t) && t.person_id);
+          const mine = open.filter((t) => t.person_id === me);
+          const overdue = open.filter((t) => late(t) && !t.needs_confirmation).length;
+          const n = dayDiff(pr.target);
+          const byPerson = m.people
+            .map((x) => ({ x, list: open.filter((t) => t.person_id === x.id).sort(order) }))
+            .filter((g) => g.list.length)
+            .sort((a, b) => Number(b.x.id === me) - Number(a.x.id === me));
+          return (
+            <details
+              key={pr.id}
+              className={cn(
+                "rounded-xl border border-border bg-card p-4",
+                overdue > 0 && "border-l-4 border-l-[var(--bb-orange-deep)]",
+              )}
+            >
+              <summary className="cursor-pointer list-none">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-display text-lg font-semibold">{pr.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      Lead: {m.person(pr.lead_id)?.name ?? "No lead"}
+                      {pr.lead_id === me && " (you)"}
+                      {pr.target &&
+                        ` · due ${fmtDate(pr.target)}${n !== null && n >= 0 && pr.status !== "completed" ? ` · ${plural(n, "day")} to go` : ""}`}
+                      {pr.status === "completed" && " · completed"}
+                      {pr.status === "on_hold" && " · on hold"}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {overdue > 0 && (
+                      <span className="cc-tone-solid-bad rounded-full px-2 py-0.5 font-bold">
+                        {overdue} overdue
+                      </span>
+                    )}
+                    <span className="cc-tone-info rounded-full px-2 py-0.5 font-semibold">
+                      {mine.length
+                        ? `${plural(mine.length, "task")} for you`
+                        : "Nothing open for you"}
+                    </span>
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  {m.where(t)} · {m.dueText(t)}
-                  {t.status === "blocked" && t.blocked_reason && ` · Blocked: ${t.blocked_reason}`}
+                <div className="mt-3">
+                  <StatusBar c={c} />
                 </div>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
-    </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {c.done} of {c.total} tasks done · {c.in_progress} in progress · {c.blocked}{" "}
+                  blocked · Open to see who's doing what
+                </div>
+              </summary>
+              <div className="mt-3 space-y-3 border-t border-border pt-3">
+                {byPerson.length ? (
+                  byPerson.map(({ x, list }) => (
+                    <div key={x.id}>
+                      <div className="text-sm font-semibold">
+                        {x.name}
+                        {x.id === me && " (you)"}{" "}
+                        <span className="font-normal text-muted-foreground">
+                          {list.length} open
+                        </span>
+                      </div>
+                      <ul className="mt-1 space-y-1">
+                        {list.map((t) => (
+                          <li key={t.id} className="text-sm">
+                            <span
+                              className={cn(
+                                late(t) &&
+                                  !t.needs_confirmation &&
+                                  "font-semibold text-[var(--bb-bad-ink)]",
+                              )}
+                            >
+                              {t.title}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {" "}
+                              · {m.dueText(t)}
+                              {t.status === "blocked" &&
+                                t.blocked_reason &&
+                                ` · Blocked: ${t.blocked_reason}`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted-foreground">No open tasks in this project.</p>
+                )}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </Section>
   );
 }
