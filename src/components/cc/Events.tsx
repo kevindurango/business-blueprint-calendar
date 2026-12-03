@@ -265,7 +265,7 @@ function EventRow({
         <Pill
           className={cn(
             draft?.status === "approved"
-              ? "bg-emerald-100 text-emerald-900"
+              ? "cc-tone-done"
               : "border border-border text-muted-foreground",
           )}
         >
@@ -410,7 +410,7 @@ function ProposalPanel({
             </p>
           )}
           {p.leadConflict && (
-            <p className="text-sm text-amber-800 dark:text-amber-300">
+            <p className="text-sm text-[var(--bb-warn-ink)]">
               ⚠ The earliest step ({fmtDateYear(p.earliest)}) is before the tier's prep start: lead
               time to confirm.
             </p>
@@ -533,9 +533,7 @@ function ProposalPanel({
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {sc.due && sc.due < m.now && (
-                            <Pill className="bg-red-100 text-red-900">
-                              Past · needs confirmation
-                            </Pill>
+                            <Pill className="cc-tone-bad">Past · needs confirmation</Pill>
                           )}
                           {t.weekendFrom && (
                             <Pill className="bg-slate-100 text-slate-800">
@@ -543,23 +541,19 @@ function ProposalPanel({
                             </Pill>
                           )}
                           {sc.leave && t.due && (
-                            <Pill className="bg-violet-100 text-violet-900">
+                            <Pill className="cc-tone-mgmt">
                               Brought forward from {fmtDate(t.due)}:{" "}
                               {leaveText(nameOf(sc.owner!), sc.leave)}
                             </Pill>
                           )}
                           {sc.eventDayLeave && (
-                            <Pill className="bg-red-100 text-red-900">
+                            <Pill className="cc-tone-bad">
                               {nameOf(sc.owner!)} is on approved leave on the event day: assign
                               someone else
                             </Pill>
                           )}
-                          {t.gate && (
-                            <Pill className="bg-sky-100 text-sky-900">Gate: {t.gate}</Pill>
-                          )}
-                          {t.flag && (
-                            <Pill className="bg-amber-100 text-amber-900">⚠ {t.flag}</Pill>
-                          )}
+                          {t.gate && <Pill className="cc-tone-progress">Gate: {t.gate}</Pill>}
+                          {t.flag && <Pill className="cc-tone-warn">⚠ {t.flag}</Pill>}
                         </div>
                       </div>
                       <select

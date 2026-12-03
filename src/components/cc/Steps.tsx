@@ -14,11 +14,11 @@ import { TaskList } from "./TaskRow";
 
 /** Locked / Active / In progress / Blocked / Done, for a step. */
 export function stepState(m: Model, t: Task): { label: string; cls: string } {
-  if (t.status === "done") return { label: "Done", cls: "bg-emerald-100 text-emerald-900" };
+  if (t.status === "done") return { label: "Done", cls: "cc-tone-done" };
   if (m.isLocked(t)) return { label: "Locked · waiting", cls: "bg-slate-200 text-slate-700" };
-  if (t.status === "blocked") return { label: "Blocked", cls: "bg-red-100 text-red-900" };
-  if (t.status === "in_progress") return { label: "In progress", cls: "bg-sky-100 text-sky-900" };
-  return { label: "Active · not started", cls: "bg-amber-100 text-amber-900" };
+  if (t.status === "blocked") return { label: "Blocked", cls: "cc-tone-bad" };
+  if (t.status === "in_progress") return { label: "In progress", cls: "cc-tone-progress" };
+  return { label: "Active · not started", cls: "cc-tone-warn" };
 }
 
 const days = (n: number) => plural(n, "day");
@@ -96,7 +96,7 @@ export function EvidenceBlock({ t, canUpdate }: { t: Task; canUpdate: boolean })
           {mine.length ? (
             <EvidenceList items={mine} />
           ) : (
-            <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+            <p className="mt-1 text-sm text-[var(--bb-warn-ink)]">
               Add {t.evidence ? EVIDENCE_LABEL[t.evidence] : "evidence"} before marking this done.
             </p>
           )}
@@ -400,7 +400,7 @@ export function SequencePanel({ t }: { t: Task }) {
                     <td
                       className={cn(
                         "px-2 py-1.5",
-                        m.stepTiming(s).lateBy > 0 && "text-red-700 dark:text-red-300",
+                        m.stepTiming(s).lateBy > 0 && "text-[var(--bb-bad-ink)]",
                       )}
                     >
                       {timingText(m, s)}

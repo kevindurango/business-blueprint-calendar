@@ -26,7 +26,7 @@ export function TeamList() {
         else here sees only their own work and the team's standard work, never restricted projects.
       </p>
       {unlinked > 0 && (
-        <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
+        <p className="mt-2 text-sm text-[var(--bb-warn-ink)]">
           {unlinked} {unlinked === 1 ? "person has" : "people have"} no sign-in email yet, so they
           can't open their worklist.
         </p>

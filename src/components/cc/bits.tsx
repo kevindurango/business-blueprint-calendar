@@ -5,9 +5,9 @@ import { PRIORITY_LABEL, STATUS_LABEL, type Task, type TaskStatus } from "@/lib/
 
 const STATUS_CLASS: Record<TaskStatus, string> = {
   not_started: "bg-muted text-muted-foreground",
-  in_progress: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
-  blocked: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
-  done: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  in_progress: "cc-tone-progress",
+  blocked: "cc-tone-bad",
+  done: "cc-tone-done",
 };
 
 export function Pill({ children, className }: { children: ReactNode; className?: string }) {
@@ -31,9 +31,9 @@ export function PriorityPill({ t }: { t: Task }) {
   if (t.priority === "normal") return null;
   const cls =
     t.priority === "critical"
-      ? "bg-red-600 text-white"
+      ? "cc-tone-solid-bad"
       : t.priority === "high"
-        ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+        ? "cc-tone-warn"
         : "bg-muted text-muted-foreground";
   return <Pill className={cls}>{PRIORITY_LABEL[t.priority]}</Pill>;
 }
@@ -41,13 +41,7 @@ export function PriorityPill({ t }: { t: Task }) {
 export function DuePill({ t, text }: { t: Task; text: string }) {
   if (t.status === "done") return null;
   return (
-    <Pill
-      className={
-        late(t)
-          ? "bg-red-50 text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900"
-          : "border border-border text-muted-foreground"
-      }
-    >
+    <Pill className={late(t) ? "cc-tone-bad" : "border border-border text-muted-foreground"}>
       {text}
     </Pill>
   );
@@ -134,14 +128,14 @@ export function Kpi({ label, value, tone }: { label: string; value: number; tone
     <div
       className={cn(
         "rounded-xl border bg-card p-4",
-        tone === "bad" && value > 0 ? "border-red-200 dark:border-red-900" : "border-border",
+        tone === "bad" && value > 0 ? "border-[var(--bb-orange-deep)]/40" : "border-border",
       )}
     >
       <div
         className={cn(
           "font-display text-3xl font-semibold tabular-nums",
           value === 0 && "text-muted-foreground/60",
-          tone === "bad" && value > 0 && "text-red-600",
+          tone === "bad" && value > 0 && "text-[var(--bb-bad-ink)]",
         )}
       >
         {value}
@@ -162,9 +156,9 @@ export function StatusBar({
     n ? <div className={cls} style={{ width: `${(n / c.total) * 100}%` }} /> : null;
   return (
     <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
-      {seg(c.done, "bg-emerald-500")}
-      {seg(c.in_progress, "bg-sky-500")}
-      {seg(c.blocked, "bg-red-500")}
+      {seg(c.done, "bg-[var(--bb-green)]")}
+      {seg(c.in_progress, "bg-[var(--bb-aqua)]")}
+      {seg(c.blocked, "bg-[var(--bb-orange-deep)]")}
       {seg(c.not_started, "bg-slate-300 dark:bg-slate-600")}
     </div>
   );
@@ -172,15 +166,15 @@ export function StatusBar({
 
 export const LOAD_CLASS = {
   none: "text-muted-foreground",
-  light: "text-emerald-700 dark:text-emerald-400",
-  mod: "text-amber-700 dark:text-amber-400",
-  heavy: "text-red-600",
+  light: "text-[var(--bb-good-ink)]",
+  mod: "text-[var(--bb-warn-ink)]",
+  heavy: "text-[var(--bb-bad-ink)]",
 } as const;
 export const LOAD_BAR = {
   none: "bg-slate-300",
-  light: "bg-emerald-500",
-  mod: "bg-amber-500",
-  heavy: "bg-red-500",
+  light: "bg-[var(--bb-green)]",
+  mod: "bg-[var(--bb-orange-light)]",
+  heavy: "bg-[var(--bb-orange-deep)]",
 } as const;
 
 export const Empty = ({ children }: { children: ReactNode }) => (

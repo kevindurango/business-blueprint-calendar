@@ -34,7 +34,7 @@ export function EventsWaiting() {
       count={waiting.length}
       description="Upcoming calendar events with a workflow. Steps are assigned by role; nothing reaches the team until you approve."
     >
-      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-sky-200 bg-card dark:border-sky-900">
+      <ul className="divide-y divide-border overflow-hidden rounded-xl border border-[var(--bb-aqua)]/50 bg-card ">
         {shown.map((p) => {
           const tasks = p.stages.flatMap((s) => s.tasks);
           const assigned = tasks.filter((t) => t.defaultOwner).length;

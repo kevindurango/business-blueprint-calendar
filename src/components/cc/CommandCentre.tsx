@@ -182,7 +182,7 @@ export function CommandCentre() {
                       onClick={() => go({ tab: id })}
                       className={cn(
                         "-mb-px border-b-2 px-3 py-2 font-medium",
-                        setup ? "text-xs" : "text-sm",
+                        setup ? "text-sm" : "text-base",
                         nav.tab === id
                           ? "border-primary text-foreground"
                           : "border-transparent text-muted-foreground hover:text-foreground",
@@ -216,7 +216,7 @@ export function CommandCentre() {
 
 function Shell({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-[1400px] px-4 py-6 [--radius:0.375rem] sm:px-6 sm:py-8">
+    <div className="cc-brand mx-auto w-full max-w-[1400px] px-4 py-6 [--radius:0.375rem] sm:px-6 sm:py-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <img src="/bb-logo.png" alt="Business Blueprint" className="h-6 w-auto" />

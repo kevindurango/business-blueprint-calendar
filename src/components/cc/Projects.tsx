@@ -26,9 +26,9 @@ import { TaskList } from "./TaskRow";
 import { EventChanges } from "./EventChanges";
 
 const HEALTH_CLASS: Record<Health, string> = {
-  on_track: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
-  at_risk: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  off_track: "bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200",
+  on_track: "cc-tone-done dark:bg-emerald-950 dark:text-emerald-200",
+  at_risk: "cc-tone-warn dark:bg-amber-950 dark:text-amber-200",
+  off_track: "cc-tone-bad dark:bg-red-950 dark:text-red-200",
 };
 
 function HealthPill({ pr }: { pr: Project }) {
@@ -80,13 +80,9 @@ export function ProjectsView() {
                     {PROJECT_STATUS_LABEL[p.status]}
                   </Pill>
                 )}
-                {p.restricted && (
-                  <Pill className="bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200">
-                    Restricted · management only
-                  </Pill>
-                )}
+                {p.restricted && <Pill className="cc-tone-mgmt">Restricted · management only</Pill>}
                 {p.event && (
-                  <Pill className="bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                  <Pill className="cc-tone-progress dark:bg-sky-950 dark:text-sky-200">
                     Event · {fmtDate(p.event.start)}
                   </Pill>
                 )}
@@ -111,7 +107,7 @@ export function ProjectsView() {
                 {sched ? ` · ${sched} scheduled` : ""}
               </div>
               {gaps.length > 0 && (
-                <div className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+                <div className="mt-2 text-xs text-[var(--bb-warn-ink)]">
                   Missing: {gaps.join(" · ")}
                 </div>
               )}
@@ -284,7 +280,7 @@ function ProjectPage({ pr }: { pr: Project }) {
             in progress · {c.not_started} not started · {c.blocked} blocked · {c.overdue} overdue
           </p>
           {gaps.length > 0 && (
-            <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
+            <p className="mt-2 text-sm text-[var(--bb-warn-ink)]">
               Missing information: {gaps.join(" · ")}
             </p>
           )}
@@ -441,7 +437,7 @@ function ProjectPage({ pr }: { pr: Project }) {
                     >
                       {r.c.blocked}
                     </td>
-                    <td className="px-3 py-2 text-red-600">{r.c.overdue || ""}</td>
+                    <td className="px-3 py-2 text-[var(--bb-bad-ink)]">{r.c.overdue || ""}</td>
                     <td className="min-w-[120px] px-3 py-2">
                       <StatusBar c={r.c} />
                     </td>
@@ -524,12 +520,12 @@ function MilestoneBlock({
         <Pill
           className={
             msDone(ms)
-              ? "bg-emerald-100 text-emerald-900"
+              ? "cc-tone-done"
               : ms.status === "blocked"
-                ? "bg-red-100 text-red-900"
+                ? "cc-tone-bad"
                 : ms.status === "not_started"
                   ? "bg-muted text-muted-foreground"
-                  : "bg-sky-100 text-sky-900"
+                  : "cc-tone-progress"
           }
         >
           {MS_LABEL[ms.status]}
@@ -538,18 +534,16 @@ function MilestoneBlock({
           <Pill
             className={
               n !== null && n < 0 && !msDone(ms)
-                ? "bg-red-600 text-white"
+                ? "cc-tone-solid-bad"
                 : "border border-border text-muted-foreground"
             }
           >
             Due {fmtDate(ms.due)}
           </Pill>
         )}
-        {m.msAtRisk(ms) && <Pill className="bg-amber-100 text-amber-900">At risk</Pill>}
+        {m.msAtRisk(ms) && <Pill className="cc-tone-warn">At risk</Pill>}
         {ms.source === "team" && (
-          <Pill className="bg-teal-100 text-teal-900">
-            Added by {firstName(m.person(ms.created_by_person))}
-          </Pill>
+          <Pill className="cc-tone-info">Added by {firstName(m.person(ms.created_by_person))}</Pill>
         )}
         {act && (
           <Pill className="border border-dashed border-border text-muted-foreground">

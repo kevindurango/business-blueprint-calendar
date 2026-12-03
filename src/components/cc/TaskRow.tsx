@@ -62,9 +62,9 @@ export function TaskGroups({
               className={cn(
                 "mb-2 flex items-center text-xs font-semibold uppercase tracking-wide",
                 g.tone === "bad"
-                  ? "text-red-700 dark:text-red-300"
+                  ? "text-[var(--bb-bad-ink)]"
                   : g.tone === "warn"
-                    ? "text-amber-800 dark:text-amber-300"
+                    ? "text-[var(--bb-warn-ink)]"
                     : "text-muted-foreground",
               )}
             >
@@ -142,13 +142,9 @@ export function TaskRow({
             ) : null}
             <PriorityPill t={t} />
             {(t.due || t.status === "done") && <DuePill t={t} text={m.dueText(t)} />}
-            {adminMode && t.restricted && (
-              <Pill className="bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200">
-                Management only
-              </Pill>
-            )}
+            {adminMode && t.restricted && <Pill className="cc-tone-mgmt">Management only</Pill>}
             {t.source === "team" && (
-              <Pill className="bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200">
+              <Pill className="cc-tone-info">
                 Added by {firstName(m.person(t.created_by)) || "the team"}
               </Pill>
             )}
@@ -159,7 +155,7 @@ export function TaskRow({
               </Pill>
             )}
             {adminMode && steps.length > 0 && (
-              <Pill className="bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200">
+              <Pill className="cc-tone-info">
                 {steps.filter((x) => x.status === "done").length} of {steps.length} steps done
                 {steps.find((x) => isOpen(x) && !m.isLocked(x))
                   ? ` · now: ${stepState(
@@ -170,7 +166,7 @@ export function TaskRow({
               </Pill>
             )}
             {stepCause && (
-              <Pill className="bg-red-100 text-red-900">
+              <Pill className="cc-tone-bad">
                 Delayed by: {stepCause.title.slice(0, 40)} (
                 {firstName(m.person(stepCause.person_id)) || "unassigned"})
               </Pill>
@@ -401,7 +397,7 @@ function TaskBody({ t }: { t: Task }) {
             ))}
           </div>
           {needsEvidence && isOpen(t) && !locked && (
-            <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
+            <p className="mt-1 text-xs text-[var(--bb-warn-ink)]">
               {actor.isAdmin
                 ? "Required evidence isn't added yet: marking it done now is recorded as an admin override."
                 : "Add the required evidence below before marking this done."}
@@ -430,7 +426,7 @@ function TaskBody({ t }: { t: Task }) {
             </form>
           )}
           {t.needs_confirmation && isOpen(t) && (dayDiff(t.due) ?? 0) < 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--bb-warn-ink)]">
               The original date has passed: done already, or still to do?
               {adminMode && (
                 <Button

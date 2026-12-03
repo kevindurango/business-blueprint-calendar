@@ -589,7 +589,7 @@ function TeamWork({ me }: { me: string }) {
               <li key={t.id} className="text-sm">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <StatusPill status={t.status} />
-                  <span className={cn(late(t) && "text-red-600")}>{t.title}</span>
+                  <span className={cn(late(t) && "text-[var(--bb-bad-ink)]")}>{t.title}</span>
                 </div>
                 <div className="text-xs text-muted-foreground">
                   {m.where(t)} · {m.dueText(t)}

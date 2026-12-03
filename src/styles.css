@@ -232,3 +232,54 @@
 .calendar-pdf-export .pdf-export-only { display: flex; }
 .calendar-pdf-export .screen-only { display: none; }
 @media (max-width: 639px) { .team-entry-bar { font-size: 11px; padding-inline: 2px; } .team-legend { gap: 6px 10px; } }
+
+/* ---- Command Centre: Business Blueprint Style Guide 2027 ----
+   Colours from the guide; headings in DIN Pro Condensed (Barlow Condensed stands in where DIN isn't installed).
+   Scoped to the Command Centre, so the calendar keeps its own look. */
+.cc-brand {
+  --bb-navy: #00254c;
+  --bb-blue: #0077c1;
+  --bb-aqua: #00bddd;
+  --bb-green: #92cb73;
+  --bb-orange-light: #f89833;
+  --bb-orange: #f3723a;
+  --bb-orange-deep: #f15b43;
+  --bb-pink: #ff2f92;
+  /* darker shades of the brand colours, for small text on white (readable contrast) */
+  --bb-blue-ink: #005a94;
+  --bb-bad-ink: #c23a24;
+  --bb-warn-ink: #a8540a;
+  --bb-good-ink: #2f6b1c;
+  --bb-pink-ink: #b0115f;
+  --primary: var(--bb-blue);
+  --primary-foreground: #ffffff;
+  --ring: var(--bb-aqua);
+}
+html:not(.dark) .cc-brand {
+  --foreground: var(--bb-navy);
+  --card-foreground: var(--bb-navy);
+}
+.cc-brand .font-display,
+.cc-brand h1,
+.cc-brand h2,
+.cc-brand h3 {
+  font-family: "DIN Pro Condensed", "DINPro-Condensed", "DIN Condensed", "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  letter-spacing: 0.005em;
+}
+.cc-brand nav button {
+  font-family: "DIN Pro Condensed", "DINPro-Condensed", "DIN Condensed", "Barlow Condensed", "Barlow", ui-sans-serif, sans-serif;
+  letter-spacing: 0.01em;
+}
+/* Status tones: brand colour as a soft background, a darker shade for the text */
+.cc-tone-progress { background: color-mix(in srgb, var(--bb-aqua) 16%, white); color: var(--bb-blue-ink); }
+.cc-tone-done { background: color-mix(in srgb, var(--bb-green) 28%, white); color: var(--bb-good-ink); }
+.cc-tone-bad { background: color-mix(in srgb, var(--bb-orange-deep) 12%, white); color: var(--bb-bad-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bb-orange-deep) 35%, white); }
+.cc-tone-warn { background: color-mix(in srgb, var(--bb-orange-light) 18%, white); color: var(--bb-warn-ink); }
+.cc-tone-info { background: color-mix(in srgb, var(--bb-blue) 10%, white); color: var(--bb-blue-ink); }
+.cc-tone-mgmt { background: color-mix(in srgb, var(--bb-pink) 12%, white); color: var(--bb-pink-ink); }
+.cc-tone-solid-bad { background: var(--bb-orange-deep); color: #fff; }
+.dark .cc-tone-progress, .dark .cc-tone-done, .dark .cc-tone-bad, .dark .cc-tone-warn, .dark .cc-tone-info, .dark .cc-tone-mgmt {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: oklch(0.9 0.03 230);
+  box-shadow: none;
+}

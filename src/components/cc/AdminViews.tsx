@@ -186,7 +186,7 @@ export function Overview() {
                   {s.open} open · {s.ns} not started · {s.ip} in progress · {s.bl} blocked ·{" "}
                   {s.all.length - s.open} done
                   {s.overdue.length > 0 && (
-                    <span className="font-semibold text-red-600">
+                    <span className="font-semibold text-[var(--bb-bad-ink)]">
                       {" "}
                       · {s.overdue.length} overdue
                     </span>
@@ -590,7 +590,9 @@ export function Workload() {
                   </td>
                   <td className="px-3 py-2 tabular-nums">{s.open}</td>
                   <td className="px-3 py-2 tabular-nums">{s.hi.length || ""}</td>
-                  <td className="px-3 py-2 tabular-nums text-red-600">{s.overdue.length || ""}</td>
+                  <td className="px-3 py-2 tabular-nums text-[var(--bb-bad-ink)]">
+                    {s.overdue.length || ""}
+                  </td>
                   <td className="px-3 py-2 tabular-nums">{s.bl || ""}</td>
                   <td className="px-3 py-2 tabular-nums">{s.week.length || ""}</td>
                   <td className="px-3 py-2 text-xs">{m.focusFor(p.id).items[0]?.title ?? ""}</td>
