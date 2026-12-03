@@ -66,3 +66,16 @@ This is enforced by the database (row-level security and checked `cc_*` function
 - **2027 events typed into the original Command Centre** that aren't in the calendar yet are listed with
   **Add to calendar**, which adds them as calendar events visible in every view.
 - No weekend or holiday adjustment yet: weekend dates are flagged in the preview, as in the original.
+
+## Roles and role-based delegation
+
+- **Roles** (admin tab): each role's title, the person in it and an optional backup. Job descriptions are not stored
+  here. Seeded from the compiled job descriptions (Dec 2026) with `db/seeds/20261203_roles.sql`.
+- **Which role does each workflow step:** Events & workflows → Workflows, a role picker on every step. The seed has a
+  first draft for all 84 steps, made from the job descriptions; review it there.
+- **New events:** upcoming calendar events (next 180 days) with a workflow and no draft or project appear on Team
+  overview as **New events ready to approve**, with every step already assigned to the person in its role (or the
+  backup). **Approve** creates the project in one click; **Review first** opens the full preview, where any step can be
+  reassigned or left out. Nothing reaches the team until an admin approves.
+- A step whose role is empty, out of use or has no one in it stays unassigned and shows under "Tasks without an owner".
+- Projects approved before roles existed keep their owners; roles apply to new approvals only.

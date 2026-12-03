@@ -8,6 +8,7 @@ import * as ev from "@/lib/cc/event-actions";
 import {
   EVENTS_QUERY_KEY,
   proposal,
+  roleInfo,
   srcLabel,
   tierOf,
   typeOfEvent,
@@ -91,11 +92,16 @@ function CalendarEvents({ data }: { data: EventData }) {
   const { m } = useCc();
   const ref = data.ref!;
   const [showPast, setShowPast] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null); // event key
+  const { nav } = useCc();
+  const [selected, setSelected] = useState<string | null>(nav.eventKey ?? null); // event key
   const draftByKey = new Map(data.drafts.map((d) => [d.key, d]));
   const rows = data.calendar.filter((e) => showPast || (e.end ?? e.start) >= addDays(m.now, -7));
   const sel = data.calendar.find((e) => e.key === selected) ?? null;
-  const selProposal = sel ? proposal(ref, data.settings, data.calendar, sel) : null;
+  const roles = roleInfo(
+    data,
+    m.people.map((p) => p.id),
+  );
+  const selProposal = sel ? proposal(ref, data.settings, data.calendar, sel, roles) : null;
 
   // Reference events (typed in from the 2027 Master Calendar) that aren't in the calendar yet.
   const missing = ref.CAL_EVENTS.filter(
@@ -183,12 +189,24 @@ function EventRow({
   onOpen: () => void;
 }) {
   const ref = data.ref!;
+  const { m } = useCc();
   const run = useEventsRun();
   const typeId = typeOfEvent(e, data.settings);
   const etype = ref.ETYPES.find((t) => t.id === typeId);
   const tierId = typeId ? tierOf(ref, data.settings, typeId) : null;
   const tier = tierId ? ref.TIERS[tierId] : null;
-  const p = etype?.wf ? proposal(ref, data.settings, data.calendar, e) : null;
+  const p = etype?.wf
+    ? proposal(
+        ref,
+        data.settings,
+        data.calendar,
+        e,
+        roleInfo(
+          data,
+          m.people.map((x) => x.id),
+        ),
+      )
+    : null;
   const draft = p ? draftByKey.get(p.key) : undefined;
   const status = !etype
     ? "Type needs review"
@@ -517,7 +535,12 @@ function ProposalPanel({
                       <div className="text-xs text-muted-foreground">
                         {t.due ? fmtDateYear(t.due) : "Date to confirm"} · {t.rule}
                         {t.comp && ` · ${ref.COMPS[t.comp] ?? t.comp}`}
-                        {t.ownerRole && ` · owner: ${t.ownerRole}`} · {srcLabel(ref, t.src)}
+                        {t.roleTitle
+                          ? ` · role: ${t.roleTitle}`
+                          : t.ownerRole
+                            ? ` · owner in source: ${t.ownerRole}`
+                            : " · no role yet"}{" "}
+                        · {srcLabel(ref, t.src)}
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {t.past && (
@@ -532,15 +555,23 @@ function ProposalPanel({
                       className={cn(fieldClass, "h-8")}
                       aria-label={`Assign ${t.title}`}
                       disabled={!draft || approved}
-                      value={local.owners[t.key] ?? ""}
+                      value={t.key in local.owners ? local.owners[t.key] || "none" : "role"}
                       onChange={(e) => {
                         const owners = { ...local.owners };
-                        if (e.target.value) owners[t.key] = e.target.value;
-                        else delete owners[t.key];
+                        // "role" = follow the step's role; "none" = leave unassigned; else a person.
+                        if (e.target.value === "role") delete owners[t.key];
+                        else owners[t.key] = e.target.value === "none" ? "" : e.target.value;
                         void patch({ owners });
                       }}
                     >
-                      <option value="">Unassigned</option>
+                      <option value="role">
+                        {t.defaultOwner
+                          ? `${m.person(t.defaultOwner)?.name ?? "Someone"} (${t.roleTitle})`
+                          : t.roleTitle
+                            ? `No one in ${t.roleTitle}`
+                            : "Unassigned (no role)"}
+                      </option>
+                      <option value="none">Leave unassigned</option>
                       {m.people.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}
@@ -644,8 +675,18 @@ function TypesAndTiers({ data }: { data: EventData }) {
 
 function Workflows({ data }: { data: EventData }) {
   const ref = data.ref!;
+  const { m } = useCc();
+  const run = useEventsRun();
+  const activeRoles = data.roles.filter((r) => r.active);
+  const roleOf = (wfId: string, stepId: string) =>
+    data.stepRoles.find((x) => x.workflow === wfId && x.step_id === stepId)?.role_id ?? "";
   return (
     <div className="space-y-6">
+      <p className="max-w-3xl text-sm text-muted-foreground">
+        Each step goes to the person in its role when an event's workflow is approved. Change a
+        step's role here; who fills each role is set under{" "}
+        <span className="font-medium">Roles</span>.
+      </p>
       {Object.entries(ref.WF).map(([id, wf]) => (
         <Card key={id}>
           <h2 className="font-display text-lg font-semibold">
@@ -673,18 +714,54 @@ function Workflows({ data }: { data: EventData }) {
                     : ""}
               </h3>
               <ul className="mt-1 space-y-1 text-sm">
-                {s.steps.map((st) => (
-                  <li key={st.id}>
-                    <span className="font-medium">{st.t}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {" "}
-                      · {st.txt}
-                      {st.c && ` · ${ref.COMPS[st.c] ?? st.c}`} · owner: {st.owner || "Not stated"}{" "}
-                      · {srcLabel(ref, st.src)}
-                      {st.flag && ` · ⚠ ${st.flag}`}
-                    </span>
-                  </li>
-                ))}
+                {s.steps.map((st) => {
+                  const roleId = roleOf(id, st.id);
+                  const role = data.roles.find((r) => r.id === roleId);
+                  const holder = role
+                    ? (m.person(role.person_id) ?? m.person(role.backup_person_id))
+                    : undefined;
+                  return (
+                    <li key={st.id} className="grid gap-1 md:grid-cols-[1fr_260px] md:items-center">
+                      <div>
+                        <span className="font-medium">{st.t}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {" "}
+                          · {st.txt}
+                          {st.c && ` · ${ref.COMPS[st.c] ?? st.c}`}
+                          {st.owner && ` · owner in source: ${st.owner}`} · {srcLabel(ref, st.src)}
+                          {st.flag && ` · ⚠ ${st.flag}`}
+                        </span>
+                      </div>
+                      <div>
+                        <select
+                          className={cn(fieldClass, "h-8")}
+                          aria-label={`Role for ${st.t}`}
+                          value={roleId}
+                          onChange={(e) =>
+                            void run(
+                              () => ev.setStepRole(id, st.id, e.target.value || null),
+                              "Step role saved",
+                            )
+                          }
+                        >
+                          <option value="">No role (stays unassigned)</option>
+                          {activeRoles.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.title}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {role
+                            ? holder
+                              ? `Goes to ${holder.name}`
+                              : "No one in this role yet"
+                            : "Unassigned"}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ))}

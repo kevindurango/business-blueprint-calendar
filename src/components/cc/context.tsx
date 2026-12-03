@@ -4,7 +4,7 @@ import type { Model } from "@/lib/cc/compute";
 import type { Actor } from "@/lib/cc/data";
 
 export type AdminTab =
-  "overview" | "people" | "projects" | "events" | "future" | "workload" | "team-list";
+  "overview" | "people" | "projects" | "events" | "future" | "workload" | "team-list" | "roles";
 
 export interface Nav {
   mode: "admin" | "team";
@@ -14,6 +14,8 @@ export interface Nav {
   /** Admin previewing someone's worklist (team mode). */
   previewId: string | null;
   teamTab: "mine" | "team";
+  /** Calendar event to open on the Events & workflows tab. */
+  eventKey?: string | null;
 }
 
 export interface CcCtx {

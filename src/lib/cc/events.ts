@@ -212,12 +212,51 @@ async function loadCalendarEvents(): Promise<CalEvent[]> {
   );
 }
 
+export interface Role {
+  id: string;
+  title: string;
+  person_id: string | null;
+  backup_person_id: string | null;
+  active: boolean;
+  sort: number;
+}
+export interface StepRole {
+  workflow: string;
+  step_id: string;
+  role_id: string;
+}
+
+/** Which role does each workflow step, and who is in each role. */
+export interface RoleInfo {
+  roles: Role[];
+  stepRoles: StepRole[];
+  /** Active people's ids (an inactive person can't receive work). */
+  activePeople: Set<string>;
+}
+
+export function roleForStep(info: RoleInfo | undefined, wfId: string, stepId: string): Role | null {
+  if (!info) return null;
+  const link = info.stepRoles.find((x) => x.workflow === wfId && x.step_id === stepId);
+  const role = link ? info.roles.find((r) => r.id === link.role_id) : undefined;
+  return role && role.active ? role : null;
+}
+
+/** The person a role's work goes to: the person in the role, else the backup. */
+export function roleHolder(info: RoleInfo | undefined, role: Role | null): string | null {
+  if (!info || !role) return null;
+  for (const id of [role.person_id, role.backup_person_id])
+    if (id && info.activePeople.has(id)) return id;
+  return null;
+}
+
 async function loadEventData() {
-  const [calendar, ref, types, drafts] = await Promise.all([
+  const [calendar, ref, types, drafts, roles, stepRoles] = await Promise.all([
     loadCalendarEvents(),
     db.from("cc_settings").select("value").eq("key", "eventref").maybeSingle(),
     db.from("cc_settings").select("value").eq("key", "eventtypes").maybeSingle(),
     db.from("cc_event_drafts").select("*"),
+    db.from("cc_roles").select("*").order("sort").order("title"),
+    db.from("cc_step_roles").select("workflow,step_id,role_id"),
   ]);
   if (ref.error) throw new Error(ref.error.message);
   const t = (types.data?.value ?? {}) as Partial<EventSettings>;
@@ -226,7 +265,34 @@ async function loadEventData() {
     ref: (ref.data?.value as EventRef | undefined) ?? null,
     settings: { tiers: t.tiers ?? {}, eventTypes: t.eventTypes ?? {} } as EventSettings,
     drafts: (drafts.data ?? []) as Draft[],
+    // Empty until the roles migration has run.
+    roles: (roles.data ?? []) as Role[],
+    stepRoles: (stepRoles.data ?? []) as StepRole[],
   };
+}
+
+export function roleInfo(
+  data: Pick<EventData, "roles" | "stepRoles">,
+  activePeople: Iterable<string>,
+): RoleInfo {
+  return { roles: data.roles, stepRoles: data.stepRoles, activePeople: new Set(activePeople) };
+}
+
+/** Upcoming calendar events with a workflow that have no draft or project yet (newest work first). */
+export function eventsWaiting(data: EventData, roles: RoleInfo, horizonDays = 180): Proposal[] {
+  if (!data.ref) return [];
+  const now = today();
+  const until = addDays(now, horizonDays);
+  const seen = new Set(data.drafts.map((d) => d.key));
+  const out: Proposal[] = [];
+  for (const e of data.calendar) {
+    if (e.start < now || e.start > until) continue;
+    const p = proposal(data.ref, data.settings, data.calendar, e, roles);
+    if (!p || seen.has(p.key)) continue;
+    seen.add(p.key);
+    out.push(p);
+  }
+  return out;
 }
 
 export const EVENTS_QUERY_KEY = ["command-centre-events"] as const;
@@ -254,6 +320,10 @@ export interface ProposedTask {
   when: WhenRule;
   session: string | null;
   ownerRole: string;
+  /** The role that does this step, and who that is today (null when no role or no one in it). */
+  roleId: string | null;
+  roleTitle: string | null;
+  defaultOwner: string | null;
   desc: string;
   src: string;
   flag: string;
@@ -333,6 +403,7 @@ export function proposal(
   settings: EventSettings,
   calendar: CalEvent[],
   ev: CalEvent,
+  roles?: RoleInfo,
 ): Proposal | null {
   const typeId = typeOfEvent(ev, settings);
   const etype = ref.ETYPES.find((e) => e.id === typeId);
@@ -359,6 +430,7 @@ export function proposal(
     for (const s of targets) {
       for (const step of stage.steps) {
         const due = dueFor(step.when, s, first);
+        const role = roleForStep(roles, wfId, step.id);
         tasks.push({
           key: step.id + (stage.scope === "session" ? `-${s.start}` : ""),
           stepId: step.id,
@@ -371,6 +443,9 @@ export function proposal(
           when: step.when,
           session: stage.scope === "session" ? s.start : null,
           ownerRole: step.owner ?? "",
+          roleId: role?.id ?? null,
+          roleTitle: role?.title ?? null,
+          defaultOwner: roleHolder(roles, role),
           desc: step.desc ?? "",
           src: step.src ?? "",
           flag: step.flag ?? "",

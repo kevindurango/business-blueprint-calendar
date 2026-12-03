@@ -12,6 +12,7 @@ import { FutureWork, Overview, PeopleView, Workload } from "./AdminViews";
 import { ProjectsView } from "./Projects";
 import { EventsView } from "./Events";
 import { TeamList } from "./TeamList";
+import { RolesView } from "./Roles";
 import { TeamView } from "./TeamView";
 
 const NAV_KEY = "cc.nav";
@@ -44,6 +45,7 @@ export function CommandCentre() {
     setNav((n) => {
       const next = { ...n, ...patch };
       if (patch.tab && patch.tab !== n.tab && !("projectId" in patch)) next.projectId = null;
+      if (patch.tab && !("eventKey" in patch)) next.eventKey = null;
       try {
         localStorage.setItem(NAV_KEY, JSON.stringify(next));
       } catch {
@@ -116,6 +118,7 @@ export function CommandCentre() {
     ["future", "Future work", model.scheduledTasks().length],
     ["workload", "Workload & delegate"],
     ["team-list", "Team list"],
+    ["roles", "Roles"],
   ];
 
   return (
@@ -181,6 +184,7 @@ export function CommandCentre() {
             {nav.tab === "future" && <FutureWork />}
             {nav.tab === "workload" && <Workload />}
             {nav.tab === "team-list" && <TeamList />}
+            {nav.tab === "roles" && <RolesView />}
           </>
         ) : (
           <TeamView />

@@ -21,6 +21,7 @@ import {
 import { useCc, useRun } from "./context";
 import { TaskList, TaskRow } from "./TaskRow";
 import { EventChanges } from "./EventChanges";
+import { EventsWaiting } from "./EventsWaiting";
 
 // ---------------- Team overview ----------------
 
@@ -88,6 +89,7 @@ export function Overview() {
         </div>
       )}
 
+      <EventsWaiting />
       <EventChanges />
 
       <Section title="Needs your attention" count={attention.length}>

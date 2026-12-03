@@ -130,7 +130,8 @@ export async function approveDraft(
         id: `${projectId}-${t.key}`,
         title: t.title.slice(0, 300),
         description: t.desc.slice(0, 4000),
-        person_id: draft.owners[t.key] || null,
+        // A choice saved in the draft wins ("" = leave unassigned); otherwise the person in the step's role.
+        person_id: t.key in draft.owners ? draft.owners[t.key] || null : t.defaultOwner,
         created_by: leadId,
         project_id: projectId,
         milestone_id: msId,
@@ -141,7 +142,7 @@ export async function approveDraft(
         priority: "normal",
         restricted: false,
         needs_confirmation: !!t.due && t.due < today_,
-        owner_role: t.ownerRole || null,
+        owner_role: t.roleTitle || t.ownerRole || null,
         component: t.comp || null,
         source_ref: t.src || null,
         source_label: srcLabel(ref, t.src) || null,
@@ -337,4 +338,56 @@ export async function addRefEventToCalendar(
       description: "Added from the Command Centre's 2027 event reference (Master Calendar V2).",
     }),
   );
+}
+
+/** One-click approval of a new event: save a draft with the role-based owners, then approve it. */
+export async function approveWithRoles(
+  a: Actor,
+  ref: EventRef,
+  p: Proposal,
+  leadId: string | null,
+) {
+  await saveDraft(a, p, {});
+  const draft: Draft = {
+    key: p.key,
+    status: "draft",
+    event_key: p.event.key,
+    workflow: p.wfId,
+    owners: {},
+    excluded: {},
+    lead_days: 7,
+    project_id: null,
+    created_at: new Date().toISOString(),
+    created_by: a.byLabel,
+    approved_at: null,
+  };
+  return approveDraft(a, ref, p, draft, leadId);
+}
+
+export async function saveRole(
+  id: string | null,
+  fields: {
+    title?: string;
+    person_id?: string | null;
+    backup_person_id?: string | null;
+    active?: boolean;
+    sort?: number;
+  },
+) {
+  const res = id
+    ? await db.from("cc_roles").update(fields).eq("id", id)
+    : await db.from("cc_roles").insert(fields);
+  if (res.error?.code === "23505") throw new Error("There's already a role with that title.");
+  check(res);
+}
+
+export async function setStepRole(workflow: string, stepId: string, roleId: string | null) {
+  if (roleId)
+    check(
+      await db
+        .from("cc_step_roles")
+        .upsert({ workflow, step_id: stepId, role_id: roleId }, { onConflict: "workflow,step_id" }),
+    );
+  else
+    check(await db.from("cc_step_roles").delete().eq("workflow", workflow).eq("step_id", stepId));
 }
