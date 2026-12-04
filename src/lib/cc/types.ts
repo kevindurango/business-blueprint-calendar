@@ -127,6 +127,21 @@ export interface TaskDep {
   depends_on: string;
 }
 
+/** Another team's step that one of our tasks waits for: a name and a status, never a task. */
+export interface Gate {
+  id: string;
+  project_id: string;
+  name: string;
+  source: string;
+  status: "pending" | "confirmed";
+  confirmed_at: string | null;
+  confirmed_by: string;
+}
+export interface TaskGate {
+  task_id: string;
+  gate_id: string;
+}
+
 export interface Evidence {
   id: string;
   task_id: string;
@@ -182,6 +197,9 @@ export interface CcData {
   /** Empty until the steps migration has run. */
   deps: TaskDep[];
   evidence: Evidence[];
+  /** Empty until the gates migration has run. */
+  gates: Gate[];
+  taskGates: TaskGate[];
 }
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {

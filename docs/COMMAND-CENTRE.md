@@ -119,3 +119,25 @@ Migration `db/migrations/20261206_01_cc_task_steps.sql`. Existing tasks have no 
   the previous step and how much was its own, and when it became available against the plan (the due date of the
   step it waited for). **Delay caused by** names the first step that was late on its own account, its owner, by how
   much, and the later steps it held up.
+
+## Gates and the NZ Sales Tour workflow
+
+Migration `db/migrations/20261209_01_cc_gates.sql`; workflow `db/seeds/20261209_nz_tour_workflow.sql`.
+
+- **Gates:** a prerequisite done by another team (e.g. the NZ team) that one of our tasks waits for. A gate has only
+  a name and a status, Pending or Confirmed (`cc_gates`, linked to tasks in `cc_task_gates`). Gates are not tasks:
+  they're never in task lists, assignments, due dates, overdue alerts, workload or progress counts.
+- A task behind a pending gate is **locked**: greyed out, "Waiting for confirmation: <gate>", and the team can't
+  start or complete it (checked in the database; admins can override, recorded). An **admin or the project's lead**
+  (the event owner) confirms the gate when the other team says it's done, from the locked task, the project's
+  "Confirmations from other teams" panel, or (for the lead) Team view → Projects. The task unlocks at once; it can be
+  set back to pending with Undo. Every change is in the task and project history.
+- **NZ Sales Tour:** in-person NZ sales events in the calendar (category NZ Events, not "Online") are the "NZ Sales
+  Tour" event type. Days within 10 days of each other form one tour project (e.g. 18 Feb – 4 Mar 2027). From the
+  Sales Tour flowchart, only **BBAU team** steps are tasks:
+  - Pre-tour: Campaign setup (10 weeks before; gate: NZ shares event details, step 4) → Landing page live, test
+    registration & UTM links, notify BBNZ (9 weeks) → Load promo emails in Ontraport (7 weeks; gate: marketing
+    company's promo content, step 10).
+  - After each event day: Attendee gift sent by automation (day after) → Thank-you emails & Ontraport CRM tags.
+  NZ-side steps (Josh, Dean, the marketing company, Candice, the tour team) aren't tasks. Assign the BBAU team's
+  role to these steps under Events & workflows → Workflows so they're assigned on approval.

@@ -10,12 +10,14 @@ import type {
   Evidence,
   EvidenceKind,
   Focus,
+  Gate,
   Milestone,
   Note,
   Person,
   Project,
   Task,
   TaskDep,
+  TaskGate,
 } from "./types";
 
 // The generated database types don't include the Command Centre tables yet.
@@ -48,18 +50,31 @@ async function loadAll(): Promise<CcLoad | null> {
   const isAdmin = Boolean(admin.data);
   const myPersonId = (me.data as string | null) ?? null;
   if (!isAdmin && !myPersonId) return null; // signed in, but not on the team list
-  const [people, projects, milestones, tasks, notes, activity, focus, deps, evidence] =
-    await Promise.all([
-      rows<Person>("cc_people"),
-      rows<Project>("cc_projects"),
-      rows<Milestone>("cc_milestones"),
-      rows<Task>("cc_tasks"),
-      rows<Note>("cc_notes"),
-      rows<Activity>("cc_activity"),
-      rows<Focus>("cc_focus"),
-      optionalRows<TaskDep>("cc_task_deps"),
-      optionalRows<Evidence>("cc_task_evidence"),
-    ]);
+  const [
+    people,
+    projects,
+    milestones,
+    tasks,
+    notes,
+    activity,
+    focus,
+    deps,
+    evidence,
+    gates,
+    taskGates,
+  ] = await Promise.all([
+    rows<Person>("cc_people"),
+    rows<Project>("cc_projects"),
+    rows<Milestone>("cc_milestones"),
+    rows<Task>("cc_tasks"),
+    rows<Note>("cc_notes"),
+    rows<Activity>("cc_activity"),
+    rows<Focus>("cc_focus"),
+    optionalRows<TaskDep>("cc_task_deps"),
+    optionalRows<Evidence>("cc_task_evidence"),
+    optionalRows<Gate>("cc_gates"),
+    optionalRows<TaskGate>("cc_task_gates"),
+  ]);
   return {
     isAdmin,
     myPersonId,
@@ -76,6 +91,8 @@ async function loadAll(): Promise<CcLoad | null> {
     focus,
     deps,
     evidence,
+    gates,
+    taskGates,
   };
 }
 
@@ -465,4 +482,9 @@ export async function removeStep(a: Actor, step: Task, deps: TaskDep[]) {
 
 export async function addEvidence(taskId: string, url: string, note: string) {
   check(await db.rpc("cc_add_task_evidence", { p_task: taskId, p_url: url, p_note: note }));
+}
+
+/** Confirm a gate (the other team says it's done), or put it back to pending. Admins or the project lead. */
+export async function setGate(gateId: string, confirmed: boolean) {
+  check(await db.rpc("cc_set_gate", { p_gate: gateId, p_confirmed: confirmed }));
 }

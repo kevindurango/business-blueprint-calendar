@@ -27,6 +27,16 @@ export interface WfStep {
   flag?: string;
   gate?: string;
   when: WhenRule;
+  /** Our own steps that must be done first (step ids in this workflow). */
+  after?: string[];
+  /** Gates (another team's steps) that must be confirmed first. */
+  needs?: string[];
+}
+/** A prerequisite done by another team: only a name and pending/confirmed, never a task. */
+export interface WfGate {
+  id: string;
+  name: string;
+  src?: string;
 }
 export interface WfStage {
   name: string;
@@ -37,6 +47,9 @@ export interface Workflow {
   label: string;
   type: string;
   monthly?: boolean;
+  /** "tour": events of this type a few days apart form one project (e.g. a multi-city sales tour). */
+  group?: "tour";
+  gates?: WfGate[];
   notes?: string[];
   stages: WfStage[];
   yearly?: { t: string; when: string; src: string }[];
@@ -113,6 +126,7 @@ export interface CalEvent {
   end: string | null;
   category: string;
   dayCategories: string[] | null;
+  location: string;
   source: "Calendar";
 }
 
@@ -147,6 +161,9 @@ const CATEGORY_TYPE: Record<string, string> = {
  *  In-person conferences are multi-day events made of Masterclass / Business Blueprint / Round Table days. */
 export function typeOfEvent(ev: CalEvent, settings: EventSettings): string | null {
   if (settings.eventTypes[ev.key]) return settings.eventTypes[ev.key];
+  // In-person NZ sales events are tour days; the online ones aren't.
+  if (ev.category === "nzevents" && !/\bonline\b/i.test(`${ev.location} ${ev.title}`))
+    return "nztour";
   const days = ev.dayCategories ?? [];
   if (
     ev.end &&
@@ -167,6 +184,7 @@ interface CustomRow {
   end_date: string | null;
   category: string;
   day_categories: string[] | null;
+  location: string | null;
   team_kind: string | null;
 }
 
@@ -176,7 +194,7 @@ async function loadCalendarEvents(): Promise<CalEvent[]> {
   const [custom, removed] = await Promise.all([
     db
       .from("custom_events")
-      .select("id,title,date,end_date,category,day_categories,team_kind")
+      .select("id,title,date,end_date,category,day_categories,location,team_kind")
       .is("team_kind", null),
     db.rpc("get_removed_event_keys"),
   ]);
@@ -195,6 +213,7 @@ async function loadCalendarEvents(): Promise<CalEvent[]> {
       end: e.endDate ?? null,
       category: e.category,
       dayCategories: e.dayCategories ?? null,
+      location: e.location ?? "",
       source: "Calendar",
     }));
   const fromDb: CalEvent[] = ((custom.data ?? []) as CustomRow[])
@@ -206,6 +225,7 @@ async function loadCalendarEvents(): Promise<CalEvent[]> {
       end: r.end_date,
       category: r.category,
       dayCategories: r.day_categories,
+      location: r.location ?? "",
       source: "Calendar",
     }));
   return [...fromCode, ...fromDb].sort(
@@ -333,6 +353,9 @@ export interface ProposedTask {
   flag: string;
   gate: string;
   past: boolean;
+  /** Our tasks (proposed task keys) that must be done first, and gates that must be confirmed first. */
+  after: string[];
+  needs: string[];
   /** The rule's date when it fell on a weekend and was moved back to the Friday. */
   weekendFrom: string | null;
 }
@@ -447,6 +470,12 @@ export function proposal(
     if (!sessions.length) sessions = [ev];
     key = `ww-month-${ym}`;
     name = `${wf.label.replace(/ \(monthly\)$/, "")} · ${monthName(ym)}`;
+  } else if (wf.group === "tour") {
+    sessions = tourOf(calendar, settings, typeId, ev);
+    const a = sessions[0].start;
+    const b = sessions[sessions.length - 1].end ?? sessions[sessions.length - 1].start;
+    key = `${typeId}-${a}`;
+    name = `${wf.label} · ${fmtDate(a)}${b !== a ? ` – ${fmtDate(b)}` : ""} ${b.slice(0, 4)}`;
   }
   const first = sessions[0].start;
   const stages: ProposedStage[] = wf.stages.map((stage, index) => {
@@ -456,8 +485,9 @@ export function proposal(
       for (const step of stage.steps) {
         const due = dueFor(step.when, s, first);
         const role = roleForStep(roles, wfId, step.id);
+        const suffix = stage.scope === "session" ? `-${s.start}` : "";
         tasks.push({
-          key: step.id + (stage.scope === "session" ? `-${s.start}` : ""),
+          key: step.id + suffix,
           stepId: step.id,
           title:
             step.t +
@@ -476,6 +506,11 @@ export function proposal(
           flag: step.flag ?? "",
           gate: step.gate ?? "",
           past: !!due && due < now,
+          // A prerequisite in the same per-session stage means the same session's task.
+          after: (step.after ?? []).map((id) =>
+            stage.steps.some((x) => x.id === id) ? id + suffix : id,
+          ),
+          needs: step.needs ?? [],
           weekendFrom: (() => {
             const raw = ruleDate(step.when, s, first);
             return raw && raw !== due ? raw : null;
@@ -519,6 +554,22 @@ export function proposal(
   };
 }
 
+/** The tour an event belongs to: events of the same type, each within TOUR_GAP_DAYS of the next. */
+const TOUR_GAP_DAYS = 10;
+function tourOf(calendar: CalEvent[], settings: EventSettings, typeId: string, ev: CalEvent) {
+  const same = calendar
+    .filter((e) => typeOfEvent(e, settings) === typeId)
+    .sort((a, b) => a.start.localeCompare(b.start));
+  const tours: CalEvent[][] = [];
+  for (const e of same) {
+    const cur = tours[tours.length - 1];
+    const last = cur?.[cur.length - 1];
+    if (last && e.start <= addDays(last.end ?? last.start, TOUR_GAP_DAYS)) cur.push(e);
+    else tours.push([e]);
+  }
+  return tours.find((t) => t.some((e) => e.key === ev.key)) ?? [ev];
+}
+
 // ----- When a linked calendar event changes -----
 
 export interface EventChange {
@@ -547,7 +598,12 @@ export function eventChange(
   byKey: Map<string, CalEvent>,
   leave?: LeaveByPerson,
 ): EventChange | null {
-  if (!pr.event?.key || pr.event.key.startsWith("ww-month-") || pr.event.key.startsWith("removed:"))
+  if (
+    !pr.event?.key ||
+    pr.event.key.startsWith("ww-month-") ||
+    pr.event.key.startsWith("nztour-") ||
+    pr.event.key.startsWith("removed:")
+  )
     return null;
   const now = byKey.get(pr.event.key) ?? null;
   const from = { title: pr.event.title, start: pr.event.start, end: pr.event.end ?? null };

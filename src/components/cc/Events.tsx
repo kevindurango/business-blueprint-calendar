@@ -553,6 +553,20 @@ function ProposalPanel({
                             </Pill>
                           )}
                           {t.gate && <Pill className="cc-tone-progress">Gate: {t.gate}</Pill>}
+                          {t.needs.map((g) => (
+                            <Pill key={g} className="bg-slate-200 text-slate-700">
+                              🔒 Waits for confirmation:{" "}
+                              {p.wf.gates?.find((x) => x.id === g)?.name ?? g}
+                            </Pill>
+                          ))}
+                          {t.after.length > 0 && (
+                            <Pill className="border border-border text-muted-foreground">
+                              After:{" "}
+                              {t.after
+                                .map((k) => all.find((x) => x.key === k)?.title ?? k)
+                                .join(", ")}
+                            </Pill>
+                          )}
                           {t.flag && <Pill className="cc-tone-warn">⚠ {t.flag}</Pill>}
                         </div>
                       </div>

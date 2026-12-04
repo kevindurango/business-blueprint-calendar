@@ -23,6 +23,7 @@ import {
 import { Card, CountBadge, Empty, Label, Pill, Section, StatusBar, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
+import { GateList } from "./Steps";
 import { EventChanges } from "./EventChanges";
 
 const HEALTH_CLASS: Record<Health, string> = {
@@ -327,6 +328,18 @@ function ProjectPage({ pr }: { pr: Project }) {
           <Empty>Nothing overdue, blocked, due soon or unowned.</Empty>
         )}
       </Section>
+
+      {m.projectGates(pr.id).length > 0 && (
+        <Section
+          title="Confirmations from other teams"
+          count={m.projectGates(pr.id).filter((g) => g.status !== "confirmed").length}
+          description="Steps the NZ team does that our tasks wait for. Confirm each one when they say it's done; the tasks behind it unlock. These aren't tasks, so they're not in any list or count."
+        >
+          <Card>
+            <GateList gates={m.projectGates(pr.id)} projectId={pr.id} />
+          </Card>
+        </Section>
+      )}
 
       <Section
         title="Milestones"

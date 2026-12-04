@@ -7,7 +7,13 @@ import { cn } from "@/lib/utils";
 import { fmtDate, fmtTime, plural } from "@/lib/cc/dates";
 import { firstName, isOpen, type Model } from "@/lib/cc/compute";
 import * as act from "@/lib/cc/data";
-import { EVIDENCE_LABEL, STATUS_LABEL, type EvidenceKind, type Task } from "@/lib/cc/types";
+import {
+  EVIDENCE_LABEL,
+  STATUS_LABEL,
+  type EvidenceKind,
+  type Task,
+  type Gate,
+} from "@/lib/cc/types";
 import { Pill, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
@@ -44,16 +50,90 @@ export function timingText(m: Model, t: Task): string {
 export function LockNotice({ t }: { t: Task }) {
   const { m, actor } = useCc();
   const waiting = m.waitingFor(t);
-  if (!waiting.length) return null;
+  const gates = m.pendingGates(t);
+  if (!waiting.length && !gates.length) return null;
   return (
-    <div className="mb-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-2 text-sm text-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
-      🔒 Waiting for a previous step:{" "}
-      {waiting
-        .map((p) => `${p.title} (${firstName(m.person(p.person_id)) || "unassigned"})`)
-        .join("; ")}
-      . It becomes active automatically when that's done.
-      {actor.isAdmin && " Changing its status now is recorded as an admin override."}
+    <div className="mb-3 space-y-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-2 text-sm text-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
+      {waiting.length > 0 && (
+        <p>
+          🔒 Waiting for a previous step:{" "}
+          {waiting
+            .map((p) => `${p.title} (${firstName(m.person(p.person_id)) || "unassigned"})`)
+            .join("; ")}
+          . It becomes active automatically when that's done.
+        </p>
+      )}
+      {gates.length > 0 && (
+        <div>
+          <p>
+            🔒 Waiting for the other team to confirm. It unlocks when{" "}
+            {gates.length === 1 ? "this is" : "these are"} confirmed:
+          </p>
+          <GateList gates={gates} projectId={t.project_id} />
+        </div>
+      )}
+      {actor.isAdmin && (
+        <p className="text-xs">Changing its status now is recorded as an admin override.</p>
+      )}
     </div>
+  );
+}
+
+/** Can this person confirm gates on the project? Admins, and the project's lead (the event owner). */
+export function useCanConfirmGates(projectId: string | null) {
+  const { m, actor } = useCc();
+  const pr = m.project(projectId);
+  return actor.isAdmin || (!!pr && !!pr.lead_id && pr.lead_id === m.data.myPersonId);
+}
+
+/** Gates with their status, and Confirm / Undo for admins and the project lead. */
+export function GateList({ gates, projectId }: { gates: Gate[]; projectId: string | null }) {
+  const run = useRun();
+  const canConfirm = useCanConfirmGates(projectId);
+  return (
+    <ul className="mt-1 space-y-1">
+      {gates.map((g) => (
+        <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>
+            <Pill
+              className={
+                g.status === "confirmed" ? "cc-tone-done" : "bg-muted text-muted-foreground"
+              }
+            >
+              {g.status === "confirmed" ? "Confirmed" : "Pending"}
+            </Pill>{" "}
+            <span className="font-medium">{g.name}</span>
+            {g.status === "confirmed" && g.confirmed_at && (
+              <span className="text-xs text-muted-foreground">
+                {" "}
+                · by {g.confirmed_by} · {fmtTime(g.confirmed_at)}
+              </span>
+            )}
+          </span>
+          {canConfirm &&
+            (g.status === "confirmed" ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7"
+                onClick={() => void run(() => act.setGate(g.id, false), "Back to pending")}
+              >
+                Undo
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="h-7"
+                onClick={() =>
+                  void run(() => act.setGate(g.id, true), `Confirmed: ${g.name.slice(0, 60)}`)
+                }
+              >
+                Confirm
+              </Button>
+            ))}
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -142,7 +142,7 @@ export function TaskRow({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {locked ? (
               <Pill className="bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                🔒 Waiting for a previous step
+                {waiting.length ? "🔒 Waiting for a previous step" : "🔒 Waiting for confirmation"}
               </Pill>
             ) : t.status !== "not_started" ? (
               // "Not started" is the default, so it isn't shown.
@@ -193,6 +193,16 @@ export function TaskRow({
                   · Waiting for{" "}
                   {waiting
                     .map((p) => `${firstName(m.person(p.person_id)) || "someone"}: ${p.title}`)
+                    .join("; ")}
+                </>
+              )}
+              {m.pendingGates(t).length > 0 && (
+                <>
+                  {" "}
+                  · Waiting for confirmation:{" "}
+                  {m
+                    .pendingGates(t)
+                    .map((g) => g.name)
                     .join("; ")}
                 </>
               )}
@@ -393,7 +403,7 @@ function TaskBody({ t }: { t: Task }) {
                 }
                 title={
                   s !== "not_started" && lockedForMe
-                    ? "Waiting for a previous step"
+                    ? "Waiting for a previous step or a confirmation"
                     : s === "done" && needsEvidence && !actor.isAdmin
                       ? "Add the required evidence first"
                       : undefined

@@ -1,7 +1,7 @@
 // The Command Centre's rules (overdue, scheduling, workload, focus, project health), following
 // the Command Centre rebuild spec. Pure functions over one data snapshot.
 import { addDays, dayDiff, fmtDate, manilaDate, plural, toWeekday, today } from "./dates";
-import type { CcData, Focus, Milestone, Person, Priority, Project, Task } from "./types";
+import type { CcData, Focus, Gate, Milestone, Person, Priority, Project, Task } from "./types";
 
 export const WEIGHT: Record<Priority, number> = { critical: 3, high: 2, normal: 1, low: 0.5 };
 const STATUS_RANK = { blocked: 0, in_progress: 1, not_started: 2, done: 3 } as const;
@@ -103,7 +103,20 @@ export function createModel(data: CcData, mode: Mode) {
       .filter((x): x is Task => !!x && !x.removed);
   /** Unfinished prerequisites: while there are any, the step is locked. */
   const waitingFor = (t: Task) => (isOpen(t) ? prereqs(t).filter(isOpen) : []);
-  const isLocked = (t: Task) => waitingFor(t).length > 0;
+  // Gates: another team's steps our tasks wait for. They're never tasks, so they're in no list or count.
+  const gateById = new Map(data.gates.map((g) => [g.id, g]));
+  const gateIdsOf = new Map<string, string[]>();
+  for (const l of data.taskGates)
+    gateIdsOf.set(l.task_id, [...(gateIdsOf.get(l.task_id) ?? []), l.gate_id]);
+  const gatesOf = (t: Task) =>
+    (gateIdsOf.get(t.id) ?? []).map((id) => gateById.get(id)).filter((g): g is Gate => !!g);
+  const pendingGates = (t: Task) =>
+    isOpen(t) ? gatesOf(t).filter((g) => g.status !== "confirmed") : [];
+  const projectGates = (projectId: string) =>
+    data.gates
+      .filter((g) => g.project_id === projectId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const isLocked = (t: Task) => waitingFor(t).length > 0 || pendingGates(t).length > 0;
   const evidenceOf = (id: string) =>
     data.evidence.filter((e) => e.task_id === id).sort((a, b) => a.at.localeCompare(b.at));
   const hasEvidence = (t: Task) =>
@@ -371,6 +384,9 @@ export function createModel(data: CcData, mode: Mode) {
     mainOf,
     prereqs,
     waitingFor,
+    gatesOf,
+    pendingGates,
+    projectGates,
     isLocked,
     evidenceOf,
     hasEvidence,

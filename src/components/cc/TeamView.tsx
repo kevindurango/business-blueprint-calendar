@@ -10,6 +10,7 @@ import { PRIORITIES, PRIORITY_LABEL, type Person, type Task } from "@/lib/cc/typ
 import { Card, CountBadge, Empty, Label, Section, StatusBar, StatusPill, fieldClass } from "./bits";
 import { useCc, useRun } from "./context";
 import { TaskList } from "./TaskRow";
+import { GateList } from "./Steps";
 
 export function TeamView() {
   const { m, nav, go, actor } = useCc();
@@ -651,6 +652,12 @@ function MyProjects({ me }: { me: string }) {
                 </div>
               </summary>
               <div className="mt-3 space-y-3 border-t border-border pt-3">
+                {m.projectGates(pr.id).length > 0 && (
+                  <div>
+                    <div className="text-sm font-semibold">Confirmations from other teams</div>
+                    <GateList gates={m.projectGates(pr.id)} projectId={pr.id} />
+                  </div>
+                )}
                 {byPerson.length ? (
                   byPerson.map(({ x, list }) => (
                     <div key={x.id}>

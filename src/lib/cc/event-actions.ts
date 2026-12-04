@@ -72,7 +72,7 @@ export async function approveEvent(
         source: "workflow",
         workflow: p.wfId,
         event: {
-          key: p.wf.monthly ? p.key : ev.key,
+          key: p.wf.monthly || p.wf.group ? p.key : ev.key,
           title: ev.title,
           start: ev.start,
           end: ev.end,
@@ -161,6 +161,39 @@ export async function approveEvent(
     );
   if (tasks.length)
     check(await db.from("cc_tasks").upsert(tasks, { onConflict: "id", ignoreDuplicates: true }));
+  // Our own prerequisites become task links; another team's steps become gates (not tasks).
+  const made = p.stages.flatMap((s) => s.tasks).filter((t) => included(t.key));
+  const madeKeys = new Set(made.map((t) => t.key));
+  const tid = (key: string) => `${projectId}-${key}`;
+  const neededGates = new Set(made.flatMap((t) => t.needs));
+  const gates = (p.wf.gates ?? [])
+    .filter((g) => neededGates.has(g.id))
+    .map((g) => ({ id: tid(g.id), project_id: projectId, name: g.name, source: g.src ?? "" }));
+  if (gates.length)
+    check(await db.from("cc_gates").upsert(gates, { onConflict: "id", ignoreDuplicates: true }));
+  const gateIds = new Set(gates.map((g) => g.id));
+  const gateLinks = made.flatMap((t) =>
+    t.needs
+      .filter((g) => gateIds.has(tid(g)))
+      .map((g) => ({ task_id: tid(t.key), gate_id: tid(g) })),
+  );
+  if (gateLinks.length)
+    check(
+      await db
+        .from("cc_task_gates")
+        .upsert(gateLinks, { onConflict: "task_id,gate_id", ignoreDuplicates: true }),
+    );
+  const taskLinks = made.flatMap((t) =>
+    t.after
+      .filter((k) => madeKeys.has(k))
+      .map((k) => ({ task_id: tid(t.key), depends_on: tid(k) })),
+  );
+  if (taskLinks.length)
+    check(
+      await db
+        .from("cc_task_deps")
+        .upsert(taskLinks, { onConflict: "task_id,depends_on", ignoreDuplicates: true }),
+    );
   // History only for rows that don't have any yet (so a retried approval doesn't log twice).
   const { data: logged } = await db
     .from("cc_activity")
